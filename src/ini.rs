@@ -1,5 +1,5 @@
 use crate::log::{skin_log, Level};
-use crate::{paths, textfile};
+use crate::{parse, paths, textfile};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -13,6 +13,19 @@ const MAX_RESOLVED_LEN: usize = 64 * 1024; // longest text an option may grow to
 pub struct Section {
     pub name: String,                     // original capitalization
     pub options: HashMap<String, String>, // keys stored lowercase
+}
+
+impl Section {
+    // An option with #Variables# filled in; None if the skin doesn't set it (key in lowercase)
+    pub fn get(&self, key: &str, vars: &HashMap<String, String>) -> Option<String> {
+        self.options.get(key).map(|v| resolve(v, vars))
+    }
+
+    /*  A decimal option, read like Rainmeter's ReadFloat (see parse::decimal_number).
+        None = missing, empty or broken: the caller uses its default. */
+    pub fn number(&self, key: &str, vars: &HashMap<String, String>) -> Option<f64> {
+        self.get(key, vars).and_then(|text| parse::decimal_number(&text, &self.name, key))
+    }
 }
 
 pub struct Ini {

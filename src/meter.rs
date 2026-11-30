@@ -1,9 +1,10 @@
 use crate::formula;
 use crate::group::Groups;
-use crate::ini::{self, Section};
+use crate::ini::Section;
 use crate::log::{section_log, skin_log, Level};
 use crate::measure::{Measure, Values};
 use crate::mouse::{MouseActions, MouseEvent};
+use crate::parse::four_int;
 use crate::paths;
 use crate::sectionvar::{self, Geometry, Rect};
 use gtk4::cairo;
@@ -162,30 +163,8 @@ impl Bevel {
     }
 }
 
-// Reads an option from a section and resolves #Variables# in it
-fn opt(section: &Section, key: &str, vars: &HashMap<String, String>) -> Option<String> {
-    section.options.get(key).map(|v| ini::resolve(v, vars))
-}
-
-/*  None if the option is missing or unreadable (unreadable ones are reported).
-    A plain number or a (formula) is accepted, and the result is always finite. */
-fn num_opt(section: &Section, key: &str, vars: &HashMap<String, String>) -> Option<f64> {
-    let text = opt(section, key, vars)?;
-    match formula::parse_number(&text) {
-        Ok(n) => Some(n),
-        Err(e) => {
-            section_log(Level::Error, &section.name, &format!("cannot read {key}={text}: {e}"));
-            None
-        }
-    }
-}
-
-fn num(section: &Section, key: &str, vars: &HashMap<String, String>, default: f64) -> f64 {
-    num_opt(section, key, vars).unwrap_or(default)
-}
-
 fn color_opt(section: &Section, key: &str, vars: &HashMap<String, String>) -> Option<Color> {
-    opt(section, key, vars).and_then(|v| parse_color(&v))
+    section.get(key, vars).and_then(|v| parse_color(&v))
 }
 
 fn find_index(measures: &[Box<dyn Measure>], name: &str) -> Option<usize> {
@@ -427,19 +406,14 @@ fn parse_align(text: &str) -> Option<(f64, f64)> {
     Some((h, v))
 }
 
-// Padding=Left,Top,Right,Bottom. Missing values are 0; each may be a (formula).
-fn parse_padding(text: &str) -> Result<Padding, String> {
-    let mut p = [0.0; 4];
-    for (slot, part) in p.iter_mut().zip(text.split(',')) {
-        if !part.trim().is_empty() {
-            *slot = formula::parse_number(part)?.clamp(0.0, MAX_PADDING);
-        }
-    }
-    Ok(Padding { left: p[0], top: p[1], right: p[2], bottom: p[3] })
+// Padding=Left,Top,Right,Bottom. Rainmeter's ReadRect, so whole numbers (parse::four_int).
+fn parse_padding(text: &str) -> Padding {
+    let [left, top, right, bottom] = four_int(text).map(|n| f64::from(n).clamp(0.0, MAX_PADDING));
+    Padding { left, top, right, bottom }
 }
 
 fn pos_opt(section: &Section, key: &str, vars: &HashMap<String, String>) -> Pos {
-    let Some(text) = opt(section, key, vars) else {
+    let Some(text) = section.get(key, vars) else {
         return Pos::Abs(0.0);
     };
     match parse_pos(&text) {
@@ -464,10 +438,10 @@ struct Graph {
 
 impl Graph {
     fn new(section: &Section, vars: &HashMap<String, String>, series: usize) -> Graph {
-        let w = num(section, "w", vars, 1.0).clamp(1.0, MAX_GRAPH_SIDE);
-        let h = num(section, "h", vars, 1.0).clamp(1.0, MAX_GRAPH_SIDE);
+        let w = section.number("w", vars).unwrap_or(1.0).clamp(1.0, MAX_GRAPH_SIDE);
+        let h = section.number("h", vars).unwrap_or(1.0).clamp(1.0, MAX_GRAPH_SIDE);
 
-        if let Some(o) = opt(section, "graphorientation", vars) {
+        if let Some(o) = section.get("graphorientation", vars) {
             if o.eq_ignore_ascii_case("horizontal") {
                 section_log(Level::Warning, &section.name, "GraphOrientation=Horizontal is not supported yet, drawing it Vertical");
             }
@@ -478,11 +452,11 @@ impl Graph {
             capacity: (w as usize).max(1),
             w,
             h,
-            autoscale: num(section, "autoscale", vars, 0.0) != 0.0,
-            start_left: opt(section, "graphstart", vars)
+            autoscale: section.number("autoscale", vars).unwrap_or(0.0) != 0.0,
+            start_left: section.get("graphstart", vars)
                 .map(|v| v.eq_ignore_ascii_case("left"))
                 .unwrap_or(false),
-            flip: num(section, "flip", vars, 0.0) != 0.0,
+            flip: section.number("flip", vars).unwrap_or(0.0) != 0.0,
         }
     }
 
@@ -604,13 +578,13 @@ struct ToolTip {
 
 impl ToolTip {
     fn read(section: &Section, vars: &HashMap<String, String>, base_dir: &Path) -> Option<ToolTip> {
-        let text = opt(section, "tooltiptext", vars).filter(|t| !t.is_empty())?;
+        let text = section.get("tooltiptext", vars).filter(|t| !t.is_empty())?;
         Some(ToolTip {
             text, 
-            title: opt(section, "tooltiptitle", vars).unwrap_or_default(), 
-            icon: opt(section, "tooltipicon", vars).and_then(|name| TipIcon::read(&name, base_dir)), 
-            width: num(section, "tooltipwidth", vars, 1000.0), 
-            hidden: num_opt(section, "tooltiphidden", vars).map(|n| n != 0.0), 
+            title: section.get("tooltiptitle", vars).unwrap_or_default(), 
+            icon: section.get("tooltipicon", vars).and_then(|name| TipIcon::read(&name, base_dir)), 
+            width: section.number("tooltipwidth", vars).unwrap_or(1000.0), 
+            hidden: section.number("tooltiphidden", vars).map(|n| n != 0.0), 
         })
     }
 }
@@ -698,7 +672,7 @@ impl Meter {
         prev: Option<&Meter>,
     ) -> Option<Meter> {
         // The type of a meter can't be dynamic, so it is read before anything is expanded
-        let kind_name = opt(raw, "meter", vars)?.to_lowercase();
+        let kind_name = raw.get("meter", vars)?.to_lowercase();
 
         // Section variables like [MeasureCPU:1] and [Other:XW] become the current values
         let expanded = Section {
@@ -711,7 +685,7 @@ impl Meter {
         let mut measure_idx = Vec::new();
         for n in 1..=MAX_SERIES {
             let key = if n == 1 { "measurename".to_string() } else { format!("measurename{}", n) };
-            match opt(section, &key, vars) {
+            match section.get(&key, vars) {
                 Some(name) => {
                     let found = find_index(measures, &name);
                     if found.is_none() {
@@ -732,7 +706,7 @@ impl Meter {
         let solid = if color.is_some() || color2.is_some() {
             let color = color.unwrap_or(Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0});
             let color2 = color2.unwrap_or(color);
-            let angle = num_opt(section, "gradientangle", vars).unwrap_or(0.0);
+            let angle = section.number("gradientangle", vars).unwrap_or(0.0);
             Some(Fill { color, color2, angle})
         } else {
             None
@@ -740,35 +714,29 @@ impl Meter {
         /* BevelType: 0 = none, 1 = raised, 2 = sunken. BevelColor default to white,
            BevelColor2 to black (meter.cpp) */
         let bevel = Bevel::new(
-            num_opt(section, "beveltype", vars).map_or(0, |n| n as i32),
+            section.number("beveltype", vars).map_or(0, |n| n as i32),
             color_opt(section, "bevelcolor", vars).unwrap_or(WHITE),
             color_opt(section, "bevelcolor2", vars).unwrap_or(BLACK),
         );
-        let padding = match opt(section, "padding", vars) {
-            None => Padding::default(),
-            Some(text) => parse_padding(&text).unwrap_or_else(|e| {
-                section_log(Level::Error, &section.name, &format!("cannot read Padding={text}: {e}"));
-                Padding::default()
-            }),
-        };
+        let padding = section.get("padding", vars).map(|text| parse_padding(&text)).unwrap_or_default();
 
         let kind = match kind_name.as_str() {
             "string" => {
-                let style = opt(section, "stringstyle", vars).unwrap_or_default().to_lowercase();
+                let style = section.get("stringstyle", vars).unwrap_or_default().to_lowercase();
                 let (slant, weight) = match style.as_str() {
                     "bold" => (cairo::FontSlant::Normal, cairo::FontWeight::Bold),
                     "italic" => (cairo::FontSlant::Italic, cairo::FontWeight::Normal),
                     "bolditalic" => (cairo::FontSlant::Italic, cairo::FontWeight::Bold),
                     _ => (cairo::FontSlant::Normal, cairo::FontWeight::Normal),
                 };
-                let align = match opt(section, "stringalign", vars) {
+                let align = match section.get("stringalign", vars) {
                     None => (0.0, 0.0),
                     Some(text) => parse_align(&text).unwrap_or_else(|| {
                         section_log(Level::Error, &section.name, &format!("unknown StringAlign={text}, using Left"));
                         (0.0, 0.0)
                     }),
                 };
-                let case = match opt(section, "stringcase", vars) {
+                let case = match section.get("stringcase", vars) {
                     None => Case::None,
                     Some(text) => parse_case(&text).unwrap_or_else(|| {
                         section_log(Level::Error, &section.name, &format!("unknown StringCase={text}, using None"));
@@ -776,41 +744,41 @@ impl Meter {
                     }),
                 };
                 Kind::Text {
-                    prefix: opt(section, "prefix", vars).unwrap_or_default(),
+                    prefix: section.get("prefix", vars).unwrap_or_default(),
                     // No Text: show the first measure's value, or nothing if there is no measure
-                    template: opt(section, "text", vars).unwrap_or_else(|| {
+                    template: section.get("text", vars).unwrap_or_else(|| {
                         if measure_idx.is_empty() { String::new() } else { "%1".to_string() }
                     }),
-                    postfix: opt(section, "postfix", vars).unwrap_or_default(),
+                    postfix: section.get("postfix", vars).unwrap_or_default(),
                     case,
                     // points -> pixels, within sane limits
-                    size: num(section, "fontsize", vars, 10.0).clamp(1.0, 1000.0) * 4.0 / 3.0,
+                    size: section.number("fontsize", vars).unwrap_or(10.0).clamp(1.0, 1000.0) * 4.0 / 3.0,
                     color: color_opt(section, "fontcolor", vars).unwrap_or(WHITE),
-                    face: opt(section, "fontface", vars).unwrap_or_else(|| "Sans".to_string()),
+                    face: section.get("fontface", vars).unwrap_or_else(|| "Sans".to_string()),
                     slant,
                     weight,
-                    w: num_opt(section, "w", vars),
-                    h: num_opt(section, "h", vars),
+                    w: section.number("w", vars),
+                    h: section.number("h", vars),
                     align,
                 }
             }
             "bar" => Kind::Bar {
-                w: num(section, "w", vars, 1.0),
-                h: num(section, "h", vars, 1.0),
+                w: section.number("w", vars).unwrap_or(1.0),
+                h: section.number("h", vars).unwrap_or(1.0),
                 color: color_opt(section, "barcolor", vars)
                     .unwrap_or(Color { r: 0.0, g: 128.0 / 255.0, b: 0.0, a: 1.0 }),
                 // Rainmeter's default is Vertical; only "Horizontal" switches it
-                vertical: !opt(section, "barorientation", vars)
+                vertical: !section.get("barorientation", vars)
                     .map(|v| v.eq_ignore_ascii_case("horizontal"))
                     .unwrap_or(false),
-                flip:num(section, "flip", vars, 0.0) != 0.0,
+                flip:section.number("flip", vars).unwrap_or(0.0) != 0.0,
             },
             "image" => {
-                let name = opt(section, "imagename", vars).unwrap_or_default();
-                let dir = opt(section, "imagepath", vars).unwrap_or_default();
+                let name = section.get("imagename", vars).unwrap_or_default();
+                let dir = section.get("imagepath", vars).unwrap_or_default();
                 let full = format!("{}{}", dir, name);
-                let w = num_opt(section, "w", vars);
-                let h = num_opt(section, "h", vars);
+                let w = section.number("w", vars);
+                let h = section.number("h", vars);
                 let key = format!("{}|{:?}|{:?}", full, w, h);
                 let pixbuf = match prev {
                     // Same file and size as last time: reuse what was already decoded
@@ -829,13 +797,13 @@ impl Meter {
                 };
                 Kind::Image {
                     pixbuf,
-                    alpha: (num(section, "imagealpha", vars, 255.0) / 255.0).clamp(0.0, 1.0),
+                    alpha: (section.number("imagealpha", vars).unwrap_or(255.0) / 255.0).clamp(0.0, 1.0),
                     key,
                 }
             }
             "line" => {
                 // LineCount defaults to 1, so MeasureName2 only shows up with LineCount=2
-                let series = opt(section, "linecount", vars)
+                let series = section.get("linecount", vars)
                     .and_then(|v| v.trim().parse::<usize>().ok())
                     .unwrap_or(1)
                     .clamp(1, MAX_SERIES);
@@ -848,10 +816,10 @@ impl Meter {
                 let scales: Vec<f64> = (0..series)
                     .map(|n| {
                         let key = if n == 0 { "scale".to_string() } else { format!("scale{}", n + 1) };
-                        num(section, &key, vars, 1.0)
+                        section.number(&key, vars).unwrap_or(1.0)
                     })
                     .collect();
-                let grid_color = if num(section, "horizontallines", vars, 0.0) != 0.0 {
+                let grid_color = if section.number("horizontallines", vars).unwrap_or(0.0) != 0.0 {
                     Some(
                         color_opt(section, "horizontallinecolor", vars)
                             .unwrap_or(Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }),
@@ -864,7 +832,7 @@ impl Meter {
                 Kind::Line {
                     graph,
                     colors,
-                    width: num(section, "linewidth", vars, 1.0).clamp(0.1, 100.0),
+                    width: section.number("linewidth", vars).unwrap_or(1.0).clamp(0.1, 100.0),
                     scales,
                     grid_color,
                 }
@@ -890,7 +858,7 @@ impl Meter {
             }
         };
 
-        let hidden = num(section, "hidden", vars, 0.0) != 0.0;
+        let hidden = section.number("hidden", vars).unwrap_or(0.0) != 0.0;
 
         // ToolTipText and frinds (section variables already filled in, as for the other option)
         let tooltip = ToolTip::read(section, vars, base_dir);
@@ -906,7 +874,7 @@ impl Meter {
                 base_dir: base_dir.to_path_buf(),
             })),
         };
-        let dynamic = num(section, "dynamicvariables", vars, 0.0) != 0.0;
+        let dynamic = section.number("dynamicvariables", vars).unwrap_or(0.0) != 0.0;
 
         // x and y are provisional: Layout::place works out the real position
         let provisional = |p: Pos| match p {
@@ -930,15 +898,14 @@ impl Meter {
             reread_once: false,
             // From `raw`: section variables in actions wait until the click
             mouse: MouseActions::read(raw, vars),
-            on_update: raw.options.get("onupdateaction")
-                .map(|v| ini::resolve(v, vars))
+            on_update: raw.get("onupdateaction", vars)
                 .unwrap_or_default(),
             // A skin-wide setting: a rebuilt meter keeps it
             accurate_text: prev.is_some_and(|p| p.accurate_text),
             // A DynamicVariables rebuild must not look like the mouse just arrived
             mouse_over: prev.is_some_and(|p| p.mouse_over),
             tooltip,
-            groups: Groups::read_group(&opt(section, "group", vars).unwrap_or_default()),
+            groups: Groups::read_group(&section.get("group", vars).unwrap_or_default()),
         })
     }
 
@@ -1782,11 +1749,9 @@ mod tests {
     #[test]
     fn padding_is_read() {
         let p = |l, t, r, b| Padding { left: l, top: t, right: r, bottom: b };
-        assert_eq!(parse_padding("5,6,7,8"), Ok(p(5.0, 6.0, 7.0, 8.0)));
-        assert_eq!(parse_padding("5, 6"), Ok(p(5.0, 6.0, 0.0, 0.0)));
-        assert_eq!(parse_padding("(2*3),,1,"), Ok(p(6.0, 0.0, 1.0, 0.0)));
-        assert_eq!(parse_padding("-5,1e9,0,0"), Ok(p(0.0, MAX_PADDING, 0.0, 0.0)));
-        assert!(parse_padding("5,abc,0,0").is_err());
+        assert_eq!(parse_padding("5,6,7,8"), p(5.0, 6.0, 7.0, 8.0));
+        assert_eq!(parse_padding("5"), p(0.0, 0.0, 0.0, 0.0)); // no comma: all 0
+        assert_eq!(parse_padding("-5,999999,0,0"), p(0.0, MAX_PADDING, 0.0, 0.0));
     }
 
     #[test]
@@ -1794,7 +1759,7 @@ mod tests {
         let measures: Vec<Box<dyn Measure>> = Vec::new();
         let mut layout = Layout::new();
         let mut a = bar("A", Pos::Abs(10.0), Pos::Abs(20.0), 100.0, 10.0);
-        a.padding = parse_padding("5,5,5,5").unwrap();
+        a.padding = parse_padding("5,5,5,5");
         let mut b = bar("B", Pos::Abs(10.0), rel(0.0, true), 100.0, 10.0);
         layout.place(&mut a, &measures);
         layout.place(&mut b, &measures);

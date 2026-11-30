@@ -38,7 +38,8 @@ pub fn load_skin(file: &Path, skins_root: &Path, cfg: &Config) -> Result<Skin, S
     let settings = config::read_skin_settings(cfg, &config);
     let rects = crate::monitors::monitor_rects();
     let (x, y) = crate::position::resolve(&settings.position, (0, 0), &rects);
-    let info = SkinInfo { x, y, w: 0, h: 0, z: settings.z };
+    // Visible, even with StartHidden: while a skin loads, Rainmeter doesn't know yet
+    let info = SkinInfo { x, y, w: 0, h: 0, z: settings.z, visible: true };
     let source = skin::log_source(&config, file);
     crate::log::with_source(&source, || crate::dollarvar::with_skin(info, || skin::load(file, skins_root, &cfg.dir)))
 }
@@ -124,9 +125,9 @@ impl Manager {
         let key = config_key(&skin.config);
         /*  Active=N, N counting from 1. A skin opened from outside the skins folder isn't
             in the list, so nothing is saved for it. */
-        let name = skin.file.file_name().map(|n| n.to_string_lossy().to_lowercase());
+        let name = skin.file_name().to_lowercase();
         let files = config::config_files(&self.skins_root, &skin.config);
-        let index = files.iter().position(|f| Some(f.to_lowercase()) == name);
+        let index = files.iter().position(|f| f.to_lowercase() == name);
         /*  A config loaded for the first time as no settings yet. Asked before Active= is
             written, since that makes the section.Only skins with Default... keys read the file. */
         let first_run = index.is_some() && !skin.defaults.is_empty() && !config::has_settings(&self.cfg, &skin.config);
@@ -167,6 +168,8 @@ impl Manager {
             naming its own config find it) and any old skin of its config is gone */
         let action = window.skin.borrow().on_refresh.clone();
         window.run_skin_action("Rainmeter", action, &window.in_refresh_action);
+        // From now on hidden counts as hidden, as once Rainmeter's tracker has looked at window
+        window.tracked.set(true);
     }
 
     // The running skin of a config
@@ -186,7 +189,9 @@ impl Manager {
             .map_err(|_| format!("\"{config}\\{file}\" does not exist"))?;
         if let Some(running) = self.find(config) {
             if running.skin.borrow().file == path {
-                running.window.present();
+                if running.shown.get() {
+                    running.window.present(); // a hidden skin stay hidden, as in Rainmeter
+                }
                 return Ok(());
             }
         }
@@ -359,11 +364,28 @@ struct SkinWindow {
     menu: RefCell<Option<gtk4::PopoverMenu>>,
     // The focus state the skin was last told about (OnFocusAction / OnUnfocusAction)
     focused: Cell<bool>,
-    // AlphaValue= and FadeDuration=, kept for the fades (load, unload, later OnOver)
+    // AlphaValue= and FadeDuration=, kept for the fades (load, unload, later OnHover)
     alpha: Cell<u8>,
     fade_duration: Cell<u32>,
     // The ticket of the running fade timer (None = no fade running)
     fade_timer: RefCell<Option<glib::SourceId>>,
+    // !FadeDuration's new value, waiting for the next fade (Rainmeter's m_NewFadeDuration)
+    new_fade_duration: Cell<Option<u32>>,
+    /*  Rainmeter's m_Hidden: hidden by StartHidden or !Hide (later also !HideFade).
+        OnHover leaves a hidden skin alone. */
+    hidden: Cell<bool>,
+    // Rainmeter's IsWindowVisible: false while hidden (opacity 0, no input, no blur)
+    shown: Cell<bool>,
+    // The alpha the window has when shown (Rainmeter's m_TransparencyValue)
+    transparency: Cell<f64>,
+    blank: Cell<bool>,
+    // Hiding (no compositor): the window is really hidden; where to put it back
+    unmapped_at: Cell<Option<(i32, i32)>>,
+    // false while the skin loads: its visibility is "unknown", which counts as visible (Rainmeter)
+    tracked: Cell<bool>,
+    // Update=... | Invisible N: the timer's updates skipped while hidden, and when the last update ran
+    skipped: Cell<u32>,
+    last_update: Cell<Option<Instant>>,
 }
 
 impl SkinWindow {
@@ -393,6 +415,9 @@ impl SkinWindow {
             let draw_me = me.clone();
             area.set_draw_func(move |_, cr, w, h| {
                 let Some(sw) = draw_me.upgrade() else { return };
+                if sw.blank.get() {
+                    return; // invisible: an empty picture (see window_alpha)
+                }
                 let s = sw.skin.borrow();
                 if let Some(bg) = &s.background {
                     bg.draw(cr,w as f64, h as f64);
@@ -431,6 +456,15 @@ impl SkinWindow {
                 alpha: Cell::new(settings.alpha),
                 fade_duration: Cell::new(settings.fade_duration),
                 fade_timer: RefCell::new(None),
+                new_fade_duration: Cell::new(None),
+                hidden: Cell::new(settings.start_hidden),
+                shown: Cell::new(!settings.start_hidden),
+                transparency: Cell::new(0.0),
+                blank: Cell::new(false),
+                unmapped_at: Cell::new(None),
+                tracked: Cell::new(false),
+                skipped: Cell::new(0),
+                last_update: Cell::new(None),
             }
         });
         sw.start_timer();
@@ -509,7 +543,7 @@ impl SkinWindow {
                 let held = gesture.current_event_state();
                 let snapping = !held.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK);
                 let target = sw.adjust_move((wx + dx as i32, wy + dy as i32), snapping);
-                crate::wayland::move_to(&window, target);
+                crate::wayland::move_to(&window, target, false);
                 sw.position_changed(); // saved once the moving stops, as on X11
                 return;
             }
@@ -522,6 +556,16 @@ impl SkinWindow {
             }
             // The window manager owns the pointer now; end our gesture
             gesture.reset();
+        });
+        /*  Wayland: a drag keeps the skin on monitor it started on, so once it ends,
+            put the skin on the monitor its top-left corner is over now */
+        let end_window = window.downgrade();
+        let end_me = Rc::downgrade(&sw);
+        drag.connect_drag_end(move |_, _, _| {
+            let (Some(window), Some(sw)) = (end_window.upgrade(), end_me.upgrade()) else { return };
+            if sw.dragged.get() && let Some(pos) = crate::wayland::position(&window) {
+                crate::wayland::move_to(&window, pos, true);
+            }
         });
         window.add_controller(drag);
 
@@ -720,9 +764,14 @@ impl SkinWindow {
                 sw.focus_changed();
             }
         });
-        // Fade in from invisible to AlphaValue, as Rainmeter does when a skin loads
-        sw.fade(0, settings.alpha);
-        window.present();
+        /*  Fade in from invisible to AlphaValue, as Rainmeter does when a skin loads
+            StartHidden=1: no fade and the window isn't shown; !show shows it at AlphaValue. */
+        if settings.start_hidden {
+            sw.set_alpha(f64::from(settings.alpha));
+        } else {
+            sw.fade(0, settings.alpha);
+            window.present();
+        }
         sw
     }
 
@@ -753,16 +802,31 @@ impl SkinWindow {
                 ("ClickThrough", bit(on))
             }
             WindowBang::Move(x, y) => return self.move_bang((x, y)),
+            WindowBang::Transparency(alpha) => {
+                // kept for later fades (unload fades out from it), but not saved, as Rainmeter
+                self.alpha.set(alpha);
+                return self.set_alpha(f64::from(alpha));
+            } 
+            // Wait for the next fade or unload, as Rainmeter's m_NewFadeDuration
+            WindowBang::FadeDuration(ms) => return self.new_fade_duration.set(Some(ms)),
+            WindowBang::Show => return self.show_bang(true),
+            WindowBang::Hide => return self.show_bang(false),
+            WindowBang::Toggle => return self.show_bang(self.hidden.get()), 
         };
+        self.save(key, &value);
+    }
+
+    // Writes one setting into this skin's section of the settings file; a failure is logged
+    fn save(&self, key: &str, value: &str) {
         let Some(manager) = self.manager.upgrade() else { return };
         let config = self.skin.borrow().config.clone();
-        if let Err(e) = config::save_setting(&manager.cfg, &config, key, &value) {
+        if let Err(e) = config::save_setting(&manager.cfg, &config, key, value) {
             self.log(Level::Error, &format!("Can't save {key}: {e}"));
         }
     }
 
     /*  Sets ClickThrough= on the window: an empty input region (every click goes to the
-        window behinde), or None for the whole window again. Used by !ClickThrough and
+        window behind), or None for the whole window again. Used by !ClickThrough and
         !Refresh; the realize handler in open() keeps it after GTK's layouts. */
     fn set_click_through(&self, on: bool) {
         self.click_through.set(on);
@@ -776,7 +840,68 @@ impl SkinWindow {
 
     // Shows the window at 'alpha', 0.0 (invisible) to 255.0 (opaque), as Rainmeter's UpdateWindowTransparency
     fn set_alpha(&self, alpha: f64) {
-        self.window.set_opacity(alpha / 255.0);
+        self.transparency.set(alpha);
+        if self.shown.get() {
+            self.window_alpha(alpha); //while hidden, kept for the next show
+        }
+    }
+
+    /*  !Show / !hide / !Toggle, as Rainmeter's Skin::DoBang: the flag, then the window.
+        !show also puts the alpha back to AlphaValue (OnHover's "fade out" will make it 255). */
+    fn show_bang(&self, show:bool) {
+        self.hidden.set(!show);
+        if show {
+            self.set_alpha(f64::from(self.alpha.get()));
+        }
+        self.set_shown(show);
+    }
+
+    /*  Shows or hides the window, as Rainmeter's ShowWindow: shown or hidden (SW_HIDE).
+        A window shown again is new to the window manager, so restore_shown puts it back
+        where it was, with its states. no blur while hidden. */
+    fn set_shown(&self, on: bool) {
+        if self.shown.replace(on) == on {
+            return; // no change
+        }
+        if on {
+            if let Some(at) = self.unmapped_at.take() {
+                crate::x11::restore_when_shown(&self.window, at, self.z.get());
+            }
+            self.window_alpha(self.transparency.get());
+            self.window.set_visible(true);
+            self.apply_blur();
+            // Catch up on the updates skipped while hidden, as Rainmeter does when the skin shows again
+            if self.skipped.get() > 0 {
+                self.update();
+            }
+        } else {
+            self.apply_blur(); // shown is false now, so this turns the blur off
+            let at = crate::x11::position(&self.window).or(self.saved_position.get());
+            self.unmapped_at.set(Some(at.unwrap_or_default()));
+            self.window.set_visible(false);
+        }
+        /*  OnVisibilityChange, but not while the skin loads (its visibility is still unknown).
+            It runs once the bang that hid or showed the skin is finished, as RAinmeter's 
+            tracker sees the change a moment later; so a [!Toggle] in it doesn't call itself. */
+        if self.tracked.get() {
+            let me = self.me.clone();
+            glib::idle_add_local_once(move || {
+                let Some(sw) = me.upgrade() else { return };
+                let action = sw.skin.borrow().on_visibility.clone();
+                sw.run_skin_action("Rainmeter", action, &Cell::new(false));
+            });
+        }
+    }
+
+    /*  Puts an alpha (0-255) on the window. GTK stops drawing a window whose opacity is under
+        about 0.5/255 and leaves its last picture on screen; so for an alpha that rounds to 0
+        the window stays at full opacity and draws an empty picture instead. */
+    fn window_alpha(&self, alpha: f64) {
+        let blank = alpha < 0.5;
+        self.window.set_opacity(if blank { 1.0 } else { alpha / 255.0 });
+        if self.blank.replace(blank) != blank {
+            self.area.queue_draw(); //the picture empties, or comes back
+        }
     }
 
     /*  Fade the window from one alpha to another over FadeDuration ms, as RAinmeter's
@@ -787,6 +912,7 @@ impl SkinWindow {
         if let Some(old) = self.fade_timer.borrow_mut().take() {
             old.remove();
         }
+        self.update_fade_duration();
         let duration = f64::from(self.fade_duration.get());
         let (from, to) = (f64::from(from), f64::from(to));
         if duration == 0.0 {
@@ -812,6 +938,25 @@ impl SkinWindow {
         *self.fade_timer.borrow_mut() = Some(id);
     }
 
+    /*  !FadeDuration's waiting value goes into effect and into the settings file, as 
+        Rainmeter's UpdateFadeDuration at start of each fade and an unload. */
+    fn update_fade_duration(&self) {
+        if let Some(ms) = self.new_fade_duration.take() {
+            self.fade_duration.set(ms);
+            self.save("FadeDuration", &ms.to_string());
+        }
+    }
+
+    /*  The transparency menu: item n (0%, 10%, ... 90%, ~100%) sets AlhaValue and saves it,
+        as Rainmeter"s Skin::OnCommand. "~100%" is 1, not 0, as in RAinmeter: nearly
+        invisible, but still there to right-click. */
+    fn set_alpha_from_menu(&self, n: i32) {
+        let alpha = if n >= 10 { 1 } else { (255.0 - f64::from(n) * 230.0 / 9.0) as u8};
+        self.alpha.set(alpha);
+        self.set_alpha(f64::from(alpha));
+        self.save("AlphaValue", &alpha.to_string());
+    }
+
     /*  Put the window settings read from the settings file into effect, as Rainmeter's
         Refresh does after reading them again. (At load, open() starts with them.) */
     fn apply_settings(&self, s: &SkinSettings) {
@@ -819,6 +964,7 @@ impl SkinWindow {
         self.keep_on_screen.set(s.keep_on_screen);
         self.snap_edges.set(s.snap_edges);
         self.save_position.set(s.save_position);
+        self.hidden.set(s.start_hidden);
         self.set_click_through(s.click_through);
         self.alpha.set(s.alpha);
         self.fade_duration.set(s.fade_duration);
@@ -847,7 +993,7 @@ impl SkinWindow {
     //Move the window: layer-shell window on wayland, else X11 (only one does anything)
     fn move_window(&self, pos: (i32, i32)) {
         if crate::wayland::position(&self.window).is_some() {
-            crate::wayland::move_to(&self.window, pos);
+            crate::wayland::move_to(&self.window, pos, true);
         } else {
             crate::x11::move_to(&self.window, pos);
         } 
@@ -921,12 +1067,17 @@ impl SkinWindow {
     }
 
     /*  What [$Skin…] variables see: where the window is now (where it was put, if we
-        can't tell, as on GNOME), its size and AlwaysOnTop */
+        can't tell, as on GNOME), its size, AlwaysOnTop and whether it's visible */
     fn info(&self) -> SkinInfo {
         let (w, h) = self.size();
         let pos = crate::wayland::position(&self.window).or_else(|| crate::x11::position(&self.window));
         let (x, y) = pos.or(self.saved_position.get()).unwrap_or((0, 0));
-        SkinInfo { x, y, w, h, z: self.z.get() }
+        SkinInfo { x, y, w, h, z: self.z.get(), visible: self.visible() }
+    }
+
+    // Rainmeter's "not invisible": shown, or still loading (its visibility unknown)
+    fn visible(&self) -> bool {
+        self.shown.get() || !self.tracked.get()
     }
 
     /*  Runs 'f' as this skin's work: [$Skin] variables describe this window, and
@@ -984,13 +1135,12 @@ impl SkinWindow {
         the skin is now, as Rainmeter's SetSavePosition does. */
     fn set_save_position(&self, on: bool) {
         self.save_position.set(on);
-        let Some(manager) = self.manager.upgrade() else { return };
-        let config = self.skin.borrow().config.clone();
-        if let Err(e) = config::save_setting(&manager.cfg, &config, "SavePosition", if on { "1" } else { "0" }) {
-            self.log(Level::Error, &format!("Can't save SavePosition: {e}"));
-        }
-        // saved_position kept followinf the window, even while nothing was written
-        if on && let Some(pos) = self.saved_position.get() {
+        self.save("SavePosition", if on { "1" } else { "0" });
+        // saved_position kept following the window, even while nothing was written
+        if on && let Some(pos) = self.saved_position.get()
+            && let Some(manager) = self.manager.upgrade()
+        {
+            let config = self.skin.borrow().config.clone();
             manager.save_position(&config, pos, self.size());
         }
     }
@@ -1049,15 +1199,36 @@ impl SkinWindow {
         let me = self.me.clone();
         let id = glib::timeout_add_local(Duration::from_millis(interval), move || {
             let Some(sw) = me.upgrade() else { return glib::ControlFlow::Break };
-            sw.update();
+            if !sw.skip_update() {
+                sw.update();
+            }
             glib::ControlFlow::Continue
         });
         *self.timer.borrow_mut() = Some(id);
     }
 
+    /*  Update=... | Invisible N, as Rainmeter's Skin::Update: while the skin is hidden, the 
+        timer's update is skipped when N is 0 (none at all) or less than N ms went by since
+        the last update. The skipped ones are counted, for the catsh-up when it shows again. */
+    fn skip_update(&self) -> bool {
+        let Some(rate) = self.skin.borrow().invisible_ms else { return false };
+        let soon = self.last_update.get().is_some_and(|t| t.elapsed() < Duration::from_millis(rate));
+        if self.visible() || (rate > 0 && !soon) {
+            return false;
+        }
+        self.skipped.set(self.skipped.get() + 1);
+        true
+    }
+
     /*  One update of the whole skin: measures, then meters, then the window size, then a
         repaint. Used by the Update= timer and by !Update. */
     fn update(&self) {
+        /*  Every update counts for Invisible N, as Rainmeter (also !Update and the load).
+            Later, UpdateDriver counters will also move on by the skipped updates. */
+        self.skipped.set(0);
+        if self.skin.borrow().invisible_ms.is_some_and(|ms| ms > 0) {
+            self.last_update.set(Some(Instant::now()));
+        }
         let mut values = crate::measure::current_values(&self.skin.borrow().measures);
         self.update_measures(&mut values, &Pick::All);
         self.update_meters(&values, &Pick::All);
@@ -1203,7 +1374,7 @@ impl SkinWindow {
     /*  Blur=1: tells the compositor which part of the window to blur, or to stop.
         Kwin's property on x11, KDE's blur protocol on Wayland */
     fn apply_blur(&self) {
-        let rects = self.skin.borrow().blur_rects();
+        let rects = if self.shown.get() { self.skin.borrow().blur_rects() } else { None };
         crate::x11::set_blur(&self.window, rects.as_deref());
         crate::wayland::set_blur(&self.window, rects.as_deref());
     }
@@ -1409,6 +1580,18 @@ fn show_menu(&self, x: f64, y: f64) {
         });
         actions.add_action(&save);
 
+        /*  Transparency: a radio like zpos. The state is the item with the dot, found from
+            AlphaValue as Rainmeter's ContextMenu does (1 or less = "~100%"). */
+        let alpha = f64::from(self.alpha.get());
+        let checked = if alpha <= 1.0 { 10 } else { ((10.0 - alpha / 25.5) as i32).clamp(0, 9) };
+        let transparency = gio::SimpleAction::new_stateful("alpha", Some(glib::VariantTy::INT32), &checked.to_variant());
+        let me = self.me.clone();
+        transparency.connect_activate(move |_, target| {
+            let (Some(sw), Some(n)) = (me.upgrade(), target.and_then(|t| t.get::<i32>())) else { return };
+            sw.set_alpha_from_menu(n);
+        });
+        actions.add_action(&transparency);
+
         // Not supported yet: an action that exist but is disabled, so GTK grays its items
         let disabled = gio::SimpleAction::new("later", None);
         disabled.set_enabled(false);
@@ -1441,7 +1624,15 @@ fn show_menu(&self, x: f64, y: f64) {
         size.append_submenu(Some(&t("Position")), &position);
         size.append(Some(&t("Zoom")), Some(later));
         let look = gio::Menu::new();
-        look.append(Some(&t("Transparncy")), Some(later));
+        let percents = gio::Menu::new();
+        // The labels are fixed text, not translated (Rainmeter's Util.cpp)
+        for n in 0..=10 {
+            let label = if n == 10 { "~100%".to_string() } else { format!("{}%", n * 10) };
+            let item = gio::MenuItem::new(Some(&label), None);
+            item.set_action_and_target_value(Some("set.alpha"), Some(&n.to_variant()));
+            percents.append_item(&item);
+        }
+        look.append_submenu(Some(&t("Transparency")), &percents);
         look.append(Some(&t("OnHover")), Some(later));
         let flags = gio::Menu::new();
         for (key, action) in [
@@ -1467,8 +1658,7 @@ fn show_menu(&self, x: f64, y: f64) {
     fn variants_menu(&self) -> gio::Menu {
         let (config, running, root) = {
             let s = self.skin.borrow();
-            let file = s.file.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
-            (s.config.clone(), file, s.skins_root.clone())
+            (s.config.clone(), s.file_name(), s.skins_root.clone())
         }; // borrow ends here
 
         let menu = gio::Menu::new();
@@ -1508,8 +1698,7 @@ fn show_menu(&self, x: f64, y: f64) {
 
     // the running .ini file name, e.g. "Clock.ini"
     fn file_name(&self) -> String {
-        let s = self.skin.borrow();
-        s.file.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default()
+        self.skin.borrow().file_name()
     }
 
     /*  The Skins list of the program menu: the whole skins folder as tree, as Rainmeter's

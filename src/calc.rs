@@ -1,7 +1,7 @@
 use crate::formula::{self, Env, Expr, Suffix};
-use crate::ini::{self, Section};
+use crate::ini::Section;
 use crate::log::{section_log, Level};
-use crate::measure::{fraction_in, number_option, Measure, Values};
+use crate::measure::{fraction_in, Measure, Values};
 use std::collections::HashMap;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -111,10 +111,10 @@ impl CalcMeasure {
 
     // A Calc measure from its section: Formula, LowBound, HighBound, UpdateRandom
     pub fn from_options(section: &Section, vars: &HashMap<String, String>) -> CalcMeasure {
-        let formula = section.options.get("formula").map(|v| ini::resolve(v, vars));
-        let low = number_option(section, "lowbound", vars).unwrap_or(0.0);
-        let high = number_option(section, "highbound", vars).unwrap_or(100.0);
-        let update_random = number_option(section, "updaterandom", vars).unwrap_or(0.0) != 0.0;
+        let formula = section.get("formula", vars);
+        let low = section.number("lowbound", vars).unwrap_or(0.0);
+        let high = section.number("highbound", vars).unwrap_or(100.0);
+        let update_random = section.number("updaterandom", vars).unwrap_or(0.0) != 0.0;
         CalcMeasure::new(&section.name, formula.as_deref().unwrap_or("0"), low, high, update_random)
     }
 }

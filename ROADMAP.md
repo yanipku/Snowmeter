@@ -15,16 +15,16 @@ At startup Snowmeter picks Wayland with layer-shell first, then X11 through XWay
 
 - Overall estimate: **15–20%**
 - Main app only (without the plugins that come with Rainmeter): **20–25%**
-- Roadmap checklist: 94 / 185 ≈ **51%**
+- Roadmap checklist: 97 / 187 ≈ **52%**
 - Translations: 0 / 39 = **0%** (the Language Support list; not part of the checklist)
 
 - Compatibility with each kind of desktop (only the desktop boxes count):
-  - X11: 5 / 9 ≈ **56%**
-  - Wayland (layer-shell): 7 / 9 ≈ **78%**
-  - GNOME (Wayland): 4 / 8 = **50%**
+  - X11: 5 / 10 = **50%**
+  - Wayland (layer-shell): 7 / 10 = **70%**
+  - GNOME (Wayland): 4 / 9 ≈ **44%**
 
 ## Next up
-1. [ ] `!SetTransparency` / `!FadeDuration` (+ `…Group`) and the Settings ▸ Transparency submenu (~45–60 min, added 2026-11-25)
+1. [ ] Wayland drag (layer-shell) runs ahead and jumps back when the compositor is slow (seen on KDE with the Blur effect on): count each mouse move from the position GTK has really sent (frame clock "after-paint"), not from the one just asked for. Also: KDE blur remembers "no blur manager" until a restart, so turning KWin's Blur effect on while Snowmeter runs does nothing (don't keep the "none" answer; ~5–10 min) (task, ~50–70 min, added 2026-11-28)
 2. [ ] `!SetWindowPosition` / `!SetAnchor` (~45–60 min, added 2026-11-25)
 3. [ ] `!MoveMeter` (~20–30 min, added 2026-11-25)
 4. [ ] `!EnableMouseAction` / `!DisableMouseAction` / `!ToggleMouseAction` / `!ClearMouseAction` (+ `…Group`, `…SkinGroup`) (~1–1.5 h, added 2026-11-25)
@@ -33,17 +33,17 @@ At startup Snowmeter picks Wayland with layer-shell first, then X11 through XWay
 7. [ ] Skin setting `OnHover` (`HideOnMouseOver`): hide or fade when the mouse is over the skin
 8. [ ] Keep the anchor in place when `DynamicWindowSize` resizes the skin
 9. [ ] Skin setting `LoadOrder`
-10. [ ] Skin setting `AutoSelectScreen`
-11. [ ] `!AutoSelectScreen` / `!AutoSelectScreenGroup` (~20–30 min, added 2026-11-25)
-12. [ ] First load: `[$SkinX]`/`[$SkinY]` see the skin's default position (`skin::load` reads the `Default…` keys and gets the position from the manager before the meters, as Rainmeter) (task, ~30–45 min, added 2026-11-24)
-13. [ ] Skin setting `StartHidden` (with the `!Show` / `!Hide` / `!Toggle` skin bangs); also use the `Update=… | Invisible N` rate while hidden (+15 min)
+10. [ ] KDE Wayland: monitor 1 (the primary) = KDE's priority 1, read through KDE's `kde-output-order-v1` protocol; now it's GTK's first monitor (task, ~1–1.5 h, added 2026-11-28)
+11. [ ] Skin setting `AutoSelectScreen`
+12. [ ] `!AutoSelectScreen` / `!AutoSelectScreenGroup` (~20–30 min, added 2026-11-25)
+13. [ ] First load: `[$SkinX]`/`[$SkinY]` see the skin's default position (`skin::load` reads the `Default…` keys and gets the position from the manager before the meters, as Rainmeter) (task, ~30–45 min, added 2026-11-24)
 14. [ ] `!ShowFade` / `!HideFade` / `!ToggleFade`, the `…Group` versions of the six show/hide bangs, `!ForceEnableVisibleMode` (~45–60 min, added 2026-11-25)
 15. [ ] Always on top / on the desktop / normal (Wayland needs compositor support)
 16. [ ] Skins that fail to load: message box + deactivate, as Rainmeter (added 2026-11-16)
 17. [ ] Startup checks: message box for no skins / settings file not writable
 18. [ ] Only one Snowmeter running (a second start hands its skins or bangs to the running copy)
 19. [ ] Quiet start on GNOME: skip the layer-shell check there, so gtk4-layer-shell doesn't print "your Wayland compositor does not support the Layer Shell protocol" before we fall back to X11 (task, added 2026-11-19)
-20. [ ] GNOME with Ubuntu's desktop icons (DING): when its window is found at startup, `AlwaysOnTop=-1`/`-2` act like `0` (normal), so the skin stays clickable instead of hiding under the icons window (added 2026-11-19)
+20. [ ] GNOME with Ubuntu's desktop icons (DING): `AlwaysOnTop` -1/-2 act as 0 when its window is found, so skins stay clickable (task, ~45–60 min, added 2026-11-19)
 ---
 
 ## Skin files and variables
@@ -52,7 +52,7 @@ At startup Snowmeter picks Wayland with layer-shell first, then X11 through XWay
 - [x] `[Variables]`, including variables inside variables
 - [x] Nested variables `[#Var]` (in `[Variables]`, meter and measure options, and mouse actions)
 - [x] Built-in variables: `#@#`, `#CURRENTPATH#`, `#ROOTCONFIGPATH#`, `#SKINSPATH#`, `#CURRENTFILE#`, `#CURRENTSECTION#`
-- [x] More built-in variables: `#CURRENTCONFIG#`, `#SCREENAREAWIDTH#`/`HEIGHT#`, `#WORKAREA…#`, `#PROGRAMPATH#`, `#SETTINGSPATH#` (🟡 work area = whole screen for now; monitor numbers follow GTK, not Windows; positions count from the primary monitor, as on Windows, but a primary that is not the leftmost is untested — needs real multi-monitor Linux)
+- [x] More built-in variables: `#CURRENTCONFIG#`, `#SCREENAREAWIDTH#`/`HEIGHT#`, `#WORKAREA…#`, `#PROGRAMPATH#`, `#SETTINGSPATH#` (🟡 work area = whole screen for now; monitor numbers follow GTK, not Windows; positions count from the primary monitor, as on Windows; a primary that is not the leftmost works on X11/GNOME (tested 2026-11-28 on the Pi 5, two monitors, primary on the right). On Wayland the primary is GTK's first monitor, which on KDE isn't the one set as priority 1 (fix: Next up 10, KDE's `kde-output-order-v1`); wlroots desktops such as labwc have no primary at all)
 - [x] `MeterStyle` (chained and multiple styles)
 - [x] Faster style lookup with a HashMap
 - [x] Section variables: `[Measure]`, `[Measure:MaxValue]`, `[Meter:X/Y/W/H/XW/YH]`
@@ -72,20 +72,25 @@ At startup Snowmeter picks Wayland with layer-shell first, then X11 through XWay
   - [x] GNOME: through XWayland, as X11 (tested on Ubuntu 25.04, Raspberry Pi 5)
 - [x] Remember each skin's position (Rainmeter.ini): `Active=` (no skin on the command line = last time's skins); `WindowX`/`WindowY` with Rainmeter's `%`/`R`/`B`/`@N` forms, saved in the same form (500 ms after a move,  and on close/refresh), and `AnchorX`/`AnchorY`, all four also as a `(formula)` before the modifiers, such as `(1920/4)R` (worked out once when read, as Rainmeter's `ParseFormulaWithModifiers`; a broken one logs `Formula:` and reads as 0). As in Rainmeter, `!Refresh` reads the skin's section again and applies it (position with the new size, `AlwaysOnTop` if changed, `Draggable`, `ClickThrough`, `KeepOnScreen`, `SnapEdges`, `SavePosition`). The other skin settings are the items below
   - [x] X11: read and set through Xlib (`x11.rs`)
-  - [x] Wayland (layer-shell): monitor + margins (`wayland.rs`)
-  - [x] GNOME: through XWayland, as X11. GNOME's window manager (Mutter) places a new window itself once it takes it over, after our first move, so the saved position is set again at that point (`when_managed`). Tested on Ubuntu 25.04 (Raspberry Pi 5). Long-term plan in Notes and ideas at the end
+  - [x] Wayland (layer-shell): monitor + margins (`wayland.rs`). A layer window can only change monitor by being hidden and shown again, so a drag keeps the skin on its monitor (it can show past the edge) and moves it onto the other one when you let go, where it blinks once (tested on KDE Plasma 6.3, Pi 5, two monitors)
+  - [x] GNOME: through XWayland, as X11. GNOME's window manager (Mutter) places a new window itself once it takes it over, after our first move, so the saved position is set again at that point (`when_managed`). Tested on Ubuntu 25.04 (Raspberry Pi 5), also with two monitors and the primary on the right. Long-term plan in Notes and ideas at the end
 - [x] Skin setting `SavePosition` (0 = moves aren't saved: a drag or `!Move` still moves the skin, but `WindowX`/`WindowY` keep the old place; not written in when missing, as Rainmeter). Right-click ▸ Settings ▸ Save position switches it, writes `SavePosition=`, and turning it on saves where the skin is now. `!Refresh` sends an unsaved skin back to its saved place, as Rainmeter
 - [ ] Bangs: `!SetWindowPosition X Y [AnchorX AnchorY] [Config]` and `!SetAnchor X Y [Config]` (the same forms as `WindowX`/`AnchorX`: %, R/B, `@N`, formulas; saved unless `SavePosition=0`; added 2026-11-25)
-- [x] The skin's own defaults: `[Rainmeter]` `DefaultWindowX`/`Y`, `DefaultAnchorX`/`Y`, `DefaultAlwaysOnTop`, `DefaultOnHover` (or the old `DefaultHideOnMouseOver`), `DefaultDraggable`, `DefaultSnapEdges`, `DefaultClickThrough`, `DefaultKeepOnScreen`, `DefaultSavePosition`, `DefaultStartHidden`, `DefaultAutoSelectScreen`, `DefaultAlphaValue` (0–255), `DefaultFadeDuration` (0 or more). As in Rainmeter, they are used only when a config is loaded for the first time (its section in the settings file is missing or empty): the ones that are set are written into the section, below `Active=`, as plain keys (positions as written, formulas and all; numbers with Rainmeter's `ReadInt`; bools as 1/0), then the skin reads its settings as usual. Refresh, a variant switch or a restart never apply them again. All 15 are written, even those not used yet (`OnHover`, `StartHidden`, …). Difference: on that very first load, options read once at load that use `[$SkinX]`/`[$SkinY]` see 0,0 instead of the default position (we work the position out before reading the skin); from the first update on, and on every later load, it's right (fix: Next up 12)
-- [x] Skin setting `AlphaValue` (the whole skin's transparency, 0–255, default 255; a number or a `(formula)`, clamped as Rainmeter's `ReadInt` + min/max; read at load and again on `!Refresh`; as in Rainmeter it isn't added to the settings file when a skin loads, only a `DefaultAlphaValue` writes it. Uses GTK's window opacity, so it needs a compositor, like the transparent background. Not yet: the right-click Transparency submenu (greyed) and `!SetTransparency`)
-- [x] Skin setting `FadeDuration` (ms, default 250, below 0 = 0; read at load and on `!Refresh`). As in Rainmeter's `FadeWindow`: a skin fades in from invisible to `AlphaValue` when it loads, and fades out when it's unloaded (also the old skin on a variant switch), closing `FadeDuration + 50` ms later, so `OnCloseAction` runs after the fade; a 10 ms timer works the alpha out from the time gone by; quitting the program and `!Refresh` don't fade. Quitting closes the skins still fading out first, running their `OnCloseAction`, as Rainmeter's `Finalize`. Not yet: `!FadeDuration` bang, `!ShowFade`/`!HideFade` (with `StartHidden`)
-- [ ] Bangs: `!SetTransparency` (0–255 or a formula; changes the alpha straight away but isn't saved) and `!FadeDuration` (used from the next fade, saved then), their `…Group` versions, and the right-click Settings ▸ Transparency submenu (0 % … 90 %, saves `AlphaValue=`) (added 2026-11-25)
+- [x] The skin's own defaults: `[Rainmeter]` `DefaultWindowX`/`Y`, `DefaultAnchorX`/`Y`, `DefaultAlwaysOnTop`, `DefaultOnHover` (or the old `DefaultHideOnMouseOver`), `DefaultDraggable`, `DefaultSnapEdges`, `DefaultClickThrough`, `DefaultKeepOnScreen`, `DefaultSavePosition`, `DefaultStartHidden`, `DefaultAutoSelectScreen`, `DefaultAlphaValue` (0–255), `DefaultFadeDuration` (0 or more). As in Rainmeter, they are used only when a config is loaded for the first time (its section in the settings file is missing or empty): the ones that are set are written into the section, below `Active=`, as plain keys (positions as written, formulas and all; numbers with Rainmeter's `ReadInt`; bools as 1/0), then the skin reads its settings as usual. Refresh, a variant switch or a restart never apply them again. All 15 are written, even those not used yet (`OnHover`, `AutoSelectScreen`, …). Difference: on that very first load, options read once at load that use `[$SkinX]`/`[$SkinY]` see 0,0 instead of the default position (we work the position out before reading the skin); from the first update on, and on every later load, it's right (fix: Next up 13)
+- [x] Skin setting `AlphaValue` (the whole skin's transparency, 0–255, default 255; a number or a `(formula)`, clamped as Rainmeter's `ReadInt` + min/max; read at load and again on `!Refresh`; as in Rainmeter it isn't added to the settings file when a skin loads, only a `DefaultAlphaValue` writes it. Uses GTK's window opacity, so it needs a compositor, like the transparent background.. Right-click ▸ Settings ▸ Transparency and `!SetTransparency`: see the bangs line below)
+- [x] Skin setting `FadeDuration` (ms, default 250, below 0 = 0; read at load and on `!Refresh`). As in Rainmeter's `FadeWindow`: a skin fades in from invisible to `AlphaValue` when it loads, and fades out when it's unloaded (also the old skin on a variant switch), closing `FadeDuration + 50` ms later, so `OnCloseAction` runs after the fade; a 10 ms timer works the alpha out from the time gone by; quitting the program and `!Refresh` don't fade. Quitting closes the skins still fading out first, running their `OnCloseAction`, as Rainmeter's `Finalize`. `!FadeDuration`: see the bangs line below. Not yet: `!ShowFade`/`!HideFade` (with `StartHidden`)
+- [x] Bangs: `!SetTransparency` (read as Rainmeter's `ParseInt`: a `(formula)`, else the number at the start; empty or a broken formula = 255; clamped 0–255; changes the alpha straight away, isn't saved, so `!Refresh` brings back `AlphaValue=`) and `!FadeDuration` (default 0, below 0 = 0; waits, as Rainmeter's `m_NewFadeDuration`, until the next fade or unload, and is saved then; survives `!Refresh`, not written when quitting), their `…Group` versions, and the right-click Settings ▸ Transparency submenu (`0%` … `90%`, `~100%` = alpha 1, Rainmeter's values and radio dot; saves `AlphaValue=`)
 - [ ] Skin setting `OnHover` (`HideOnMouseOver`): hide or fade when the mouse is over the skin
 - [ ] Keep the anchor in place when `DynamicWindowSize` resizes the skin
 - [ ] Skin setting `LoadOrder`
 - [ ] Skin setting `AutoSelectScreen`
 - [ ] Bangs: `!AutoSelectScreen` (1, 0 or -1 to toggle; saved) and `!AutoSelectScreenGroup` (added 2026-11-25)
-- [ ] Skin setting `StartHidden` (with the `!Show` / `!Hide` / `!Toggle` skin bangs); also use the `Update=… | Invisible N` rate while hidden
+- [x] Skin setting `StartHidden` (with the `!Show` / `!Hide` / `!Toggle` skin bangs), as Rainmeter: a `StartHidden=1` skin isn't shown at load, and the first `!Show` shows it. Hidden means really hidden (the window is unmapped, as Windows' `SW_HIDE`); when it's shown again we put it back where it was, with its `AlwaysOnTop` and taskbar states, as the window manager treats it as a new window. No blur while hidden. `!Show` puts the alpha back to `AlphaValue`. `!Refresh` sets the hidden flag back to `StartHidden` but leaves the window as it is, as in Rainmeter. `Update=… | Invisible N`: while hidden the timer updates every N ms (0 = not at all), and one catch-up update runs when the skin shows again; `!Update`, the load and `!Refresh` always update. `[$SkinVisible]` is 0 while hidden (1 while the skin loads, Rainmeter's "unknown"). Not yet: covered skins (two lines down); with `UpdateDivider`, its counters must move on by the skipped updates (Rainmeter's `AdvanceUpdateCounter`). WSLg moves a skin 32 px up-left each time it's shown again (WSLg only; fine on the Pi)
+- [x] `[Rainmeter]` `OnVisibilityChange` (Rainmeter's name, without "Action"; `OnVisibilityChangeAction` does nothing, as in Rainmeter): runs when the skin is hidden or shown again, once the bang that did it is finished (Rainmeter's tracker notices the change a moment later), so `[!Toggle]` in it can't call itself. Not while the skin loads (even with `StartHidden`), not at unload or quit. Rainmeter also counts a covered skin as hidden: see the next line (added 2026-11-28)
+- [ ] Covered skins count as invisible, as Rainmeter's occlusion tracking (`WindowOcclusionTracker.cpp`): a skin fully covered by other windows, on another virtual desktop, or behind a locked screen gets the `| Invisible N` rate, `[$SkinVisible]` = 0 and `OnVisibilityChange`, like a hidden one (added 2026-11-29)
+  - [ ] X11: `VisibilityNotify` (fully obscured) works only without a compositor; with one, X never reports it
+  - [ ] Wayland (layer-shell): no protocol tells a layer window it's covered (GTK's "suspended" state is for normal windows only)
+  - [ ] GNOME (Wayland): through XWayland with a compositor, so the X11 way doesn't work; maybe later with the Shell-extension plan
 - [ ] Bangs: `!ShowFade`, `!HideFade`, `!ToggleFade`, the `…Group` versions of all six show/hide bangs (`!ShowGroup`, `!HideFadeGroup`, …), and `!ForceEnableVisibleMode` (stop treating a covered skin as invisible for the `Invisible N` rate) (added 2026-11-25)
 - [ ] Skin setting `Zoom` and `!SetZoomFactor` (scales the whole skin; `Default` clears it) (added 2026-11-25)
 - [x] Several skins at once (several on the command line; one with an error is skipped)
@@ -141,7 +146,7 @@ A normal GTK4 window (with a title bar) for running Snowmeter without the termin
 
 ## [Rainmeter] section
 - [x] `Update`
-- [x] `Update` details (as Skin.cpp `ReadUpdateOption`): a number or a `(formula)`; below 0 = one update at load, then none; `| Invisible N` (any case, formula allowed, below 0 = 0) is read and stored; anything else after the number logs `Invalid Update: …` and keeps it. Every skin now gets its first update at load and at `!Refresh`, before the timer and `OnRefreshAction`, as in Rainmeter (before, the first one came a full `Update=` later). Difference: the `Invisible` rate isn't used yet; it will apply while the skin is hidden by `!Hide` (Next up `StartHidden`). Windows also counts a skin covered by other windows as invisible; GTK can't tell us that (X11 `VisibilityNotify` might, later)
+- [x] `Update` details (as Skin.cpp `ReadUpdateOption`): a number or a `(formula)`; below 0 = one update at load, then none; `| Invisible N` (any case, formula allowed, below 0 = 0) is read and stored; anything else after the number logs `Invalid Update: …` and keeps it. Every skin now gets its first update at load and at `!Refresh`, before the timer and `OnRefreshAction`, as in Rainmeter (before, the first one came a full `Update=` later). The `Invisible` rate is used while the skin is hidden (see `StartHidden`). Windows also counts a skin covered by other windows as invisible (see the line "Covered skins count as invisible")
         else (ours silently falls back to 1000)
 - [x] `DynamicWindowSize`
 - [x] `BackgroundMode=2` + `SolidColor`

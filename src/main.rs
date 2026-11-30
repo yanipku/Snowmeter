@@ -17,6 +17,7 @@ mod memory;
 mod meter;
 mod monitors;
 mod mouse;
+mod parse;
 mod paths;
 mod position;
 mod sectionvar;

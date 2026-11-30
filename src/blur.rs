@@ -3,8 +3,7 @@
     rectangles, so a region is kept as spans per pixel row: rounded corners and ellipses
     become stacks of rows 1 pixel tall. */
 
-use crate::formula;
-use crate::sectionvar::leading_int;
+use crate::parse::whole_number;
 use std::collections::BTreeMap;
 
 /*  Shapes are cut to 0..LIMIT on both sides: nothing outside the window can be blurred, and
@@ -41,7 +40,7 @@ impl Shape {
         when Rainmeter ignore it: w or h is 0, or the type is unknown. Empty parts are skipped
         ("1,,0" = "1,0"), as wcstok does. */
     pub fn read(text: &str) -> (Option<Shape>, Option<&'static str>) {
-        let mut parts = text.split(',').filter(|part| !part.is_empty()).map(int);
+        let mut parts = text.split(',').filter(|part| !part.is_empty()).map(|part| whole_number(part, 0, "", ""));
         let mut next = || parts.next().unwrap_or(0);
         let (kind, x, y, w, h) = (next(), next(), next(), next(), next());
         if w == 0 || h == 0 {
@@ -100,17 +99,6 @@ fn corner_inset(rx: f64, ry: f64, cy: f64, t: f64, b: f64) -> f64 {
         return 0.0; // between the corners: straight sides
     };
     rx - rx * (1.0 - (dy / ry).powi(2)).max(0.0).sqrt()
-}
-
-/*  A number as Rainmeter's ParseInt reads it: a (formula), or the whole number at the start
-    of the text ("10px" = 10). anything else, or a bad formula, is 0. */
-fn int(text: &str) -> i32 {
-    let text = text.trim_start();
-    if text.starts_with('(') {
-        formula::parse_number(text).map_or(0, |v| v as i32)
-    } else {
-        leading_int(text).unwrap_or(0)
-    }
 }
 
 /*  A blur region: for each pixel row, the spans (start, end)that are blurred, sorted and

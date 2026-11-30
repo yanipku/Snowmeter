@@ -12,13 +12,13 @@ The full checklist, compared with Rainmeter for Windows, is in [ROADMAP.md](ROAD
 
 - Overall estimate: **15–20%**
 - Main app only (without the plugins that come with Rainmeter): **20–25%**
-- Roadmap checklist: 94 / 185 ≈ **51%**
+- Roadmap checklist: 97 / 187 ≈ **52%**
 - Translations: 0 / 39 = **0%**
 
 - Compatibility with each kind of desktop (the desktop-dependent items in the roadmap):
-  - X11: 5 / 9 ≈ **56%**
-  - Wayland with layer-shell (KDE, sway, Hyprland, labwc, …): 7 / 9 ≈ **78%**
-  - GNOME (Wayland): 4 / 8 = **50%** (runs through XWayland; first tests on Ubuntu 25.04)
+  - X11: 5 / 10 = **50%**
+  - Wayland with layer-shell (KDE, sway, Hyprland, labwc, …): 7 / 10 = **70%**
+  - GNOME (Wayland): 4 / 9 ≈ **44%** (runs through XWayland; first tests on Ubuntu 25.04)
 
 ## What works
 
@@ -26,11 +26,11 @@ The full checklist, compared with Rainmeter for Windows, is in [ROADMAP.md](ROAD
 - [x] Measures: `CPU`, `PhysicalMemory`, `Time`, `Calc`
 - [x] Meters: `String`, `Bar`, `Image`, `Line`, `Histogram`
 - [x] Transparent, borderless window that can be dragged with the left button
-- [x] Mouse actions and the first bangs: `!ShowMeter`, `!HideMeter`, `!ToggleMeter`, `!SetVariable`, `!Update`, `!Redraw`, `!Refresh`, `!ActivateConfig`, `!DeactivateConfig`, `!ToggleConfig`, `!ZPos`, `!Draggable`, `!ClickThrough`, `!KeepOnScreen`, `!SnapEdges`, `!ShowBlur`, `!HideBlur`, `!ToggleBlur`, `!AddBlur`, `!RemoveBlur` (bangs can also be aimed at other skins)
+- [x] Mouse actions and the first bangs: `!ShowMeter`, `!HideMeter`, `!ToggleMeter`, `!SetVariable`, `!Update`, `!Redraw`, `!Refresh`, `!ActivateConfig`, `!DeactivateConfig`, `!ToggleConfig`, `!ZPos`, `!Draggable`, `!ClickThrough`, `!KeepOnScreen`, `!SnapEdges`, `!ShowBlur`, `!HideBlur`, `!ToggleBlur`, `!AddBlur`, `!RemoveBlur`, `!Show`, `!Hide`, `!Toggle` (bangs can also be aimed at other skins)
 - [x] Several skins at once (give several on the command line); with no skin given, last time's skins are loaded
 - [x] Skin positions are remembered on X11, and on Wayland desktops with layer-shell (KDE, sway, labwc, …)
 
-- [x] Per-skin window settings: `AlwaysOnTop`, `Draggable`, `ClickThrough`, `KeepOnScreen`, `SnapEdges`, `SavePosition`, `AnchorX`/`AnchorY`, `AlphaValue`, `FadeDuration` (fade in at load, fade out at unload), and the skin's own `Default…` settings for its first load
+- [x] Per-skin window settings: `AlwaysOnTop`, `Draggable`, `ClickThrough`, `KeepOnScreen`, `SnapEdges`, `SavePosition`, `AnchorX`/`AnchorY`, `AlphaValue`, `FadeDuration` (fade in at load, fade out at unload), with `!SetTransparency`, `!FadeDuration` (+ `…Group`) and the right-click Transparency submenu, `StartHidden` (with the `Update=… | Invisible N` rate while hidden, `[$SkinVisible]` and `OnVisibilityChange`), and the skin's own `Default…` settings for its first load
 - [x] Blur behind the skin (`Blur`, `BlurRegion`) on KDE Plasma, on X11 and Wayland
 
 ## Not yet
@@ -48,16 +48,17 @@ Skins are meant to work as they do on Windows. Where Snowmeter does something di
 ### Skin files and variables
 
 - `#WORKAREA…#` and `[$…]` work-area values are the whole screen for now.
-- Monitor numbers (`@N`) follow GTK's order, which can differ from Windows'.
+- Monitor numbers (`@N`) follow GTK's order, which can differ from Windows'. On Wayland the primary monitor (where positions count from) is GTK's first one; on KDE that isn't always the one set as priority 1 in Display Configuration (a fix is planned).
 - `[$SkinVisible]` is always 1. On GNOME, `[$SkinX]`/`[$SkinY]` are where the skin was put, not where it is now.
 
 ### Window and app
 
 - Settings live in `~/Rainmeter/Rainmeter.ini` if it exists, otherwise `~/Snowmeter/Snowmeter.ini`.
 - `AlwaysOnTop`: X11 has no separate "topmost" or "on desktop" level, so 2 acts as 1 and -2 as -1. Wayland (layer-shell) has no "normal" level: -2, -1 and 0 all sit at the bottom, 1 is on top, 2 is above everything.
+- Wayland: dragging a skin to another monitor keeps it on its first monitor until you let go (it can show past the edge), then it blinks once as it moves over: a layer-shell window can only change monitor by being shown again.
 - On X11 and GNOME, `SnapEdges` and `KeepOnScreen` apply when the drag ends, so the skin jumps into place, and Ctrl/Shift can't turn snapping off. On Wayland they work during the drag, as on Windows.
 - Right-click menu: the skin name isn't bold (GTK's menus have no markup); Edit skin opens the `.ini` with the desktop's default app (`ConfigEditor=` not yet); there's no Restart item; the program submenu is called "Snowmeter".
-- `AlphaValue` and `FadeDuration` need a compositor, like the transparent background; without one the skin stays fully opaque and doesn't fade. The right-click Transparency submenu and `!SetTransparency` aren't there yet.
+- `AlphaValue` and `FadeDuration` need a compositor, like the transparent background; without one the skin stays fully opaque and doesn't fade.
 - A skin's `Default…` settings: on the config's very first load, options read once at load that use `[$SkinX]`/`[$SkinY]` see 0,0 instead of the default position (it's right from the first update on, and on every later load).
 - `!SkinMenu` opens at the mouse when it's over that skin, otherwise at the skin's top-left corner (Wayland doesn't tell a program where the mouse is elsewhere).
 - The log is printed to the terminal (stderr), in Rainmeter's log-file format. Control characters are shown as `?`. Debug lines always print (Rainmeter needs `Debug=1`).
@@ -65,13 +66,12 @@ Skins are meant to work as they do on Windows. Where Snowmeter does something di
 ### [Rainmeter] section
 
 - `Update=` and `!SetUpdate` are at least 50 ms (Windows allows about 10).
-- `Update=… | Invisible N` is read but not used yet, and a skin covered by other windows doesn't count as invisible (GTK can't tell).
+- Only a hidden skin counts as invisible (for `Update=… | Invisible N`, `[$SkinVisible]` and `OnVisibilityChange`); a skin covered by other windows, on another virtual desktop or behind a locked screen doesn't yet (see the roadmap line "Covered skins count as invisible").
 - `AccurateText=0`: the extra space per character is measured but not drawn, until meter `AntiAlias` exists.
 - `BackgroundMode=0` with an image that can't be loaded logs an error and shows no background (Rainmeter makes a 0×0 window).
 - `Blur` only works on KDE Plasma (X11 and Wayland), where KWin does the blur. Other desktops (GNOME, sway, Hyprland, labwc, …) give programs no way to ask for blur, so nothing happens there. On GNOME, the "Blur my Shell" extension can blur whole skin windows: install it with Extension Manager (on Ubuntu 25.04 the apt package `gnome-shell-extension-blur-my-shell` doesn't work), then in its Applications settings add Snowmeter's windows to the list. It blurs the whole skin window while it isn't focused, and stops when you click the skin; it ignores `Blur` and `BlurRegion` (even `Blur=0`). On Windows, `Blur` only blurs on Vista and 7: since Windows 8 the area turns see-through but isn't blurred, so on KDE a skin can look blurrier than it does on Windows 10/11.
 - `BlurRegion=2,…` (rounded rectangle) with no corner radius is drawn as a plain rectangle, with a warning in the log; Rainmeter blurs nothing there. Shapes Rainmeter ignores (zero width or height, unknown type) are ignored here too, but with a warning.
 - Rounded corners and ellipses in `BlurRegion` can differ from Windows by a pixel.
-- A number in a blur shape that is a broken formula counts as 0, like Rainmeter, but without Rainmeter's `Formula:` error in the log.
 
 ### Interaction
 

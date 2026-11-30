@@ -105,11 +105,55 @@ pub fn move_when_shown(window: &impl IsA<gtk4::Window>, x: i32, y: i32) {
     as Rainmeter skins are on Windows. X11 has no "topmost" or "on desktop" level of its
     own, so Topmost is the same as OnTop, and OnDesktop the same as Bottom. */
 pub fn set_z_pos_when_managed(window: &impl IsA<gtk4::Window>, z: ZPos) {
-    when_managed(window, move |display, xwindow| {
-        if let Some(level) = level_state(z) {
-            change_states(display, xwindow, ADD, level, None);
+    when_managed(window, move |display, xwindow| send_states(display, xwindow, z));
+}
+
+// The states set_z_pos_when_managed asks for, sent again by restore_when_shown
+fn send_states(display: *mut xlib::Display, xwindow: xlib::Window, z: ZPos) {
+    if let Some(level) = level_state(z) {
+        change_states(display, xwindow, ADD, level, None);
+    }
+    change_states(display, xwindow, ADD, "_NET_WM_STATE_SKIP_TASKBAR", Some("_NET_WM_STATE_SKIP_PAGER"));
+}
+
+/*  Hiding way B (no compositor): a window shown again after set_visible(false) is new to
+    the window manager, which may place it elsewhere and forgets its states. So once the
+    window manager has it again (WM_STATE, as in when_managed), it goes back to (x, y) and
+    its states are sent again. Call it just before showing the window. With no window
+    manager nothing moves it (the X server keeps its place) and WM_STATE never comes, so
+    we stop listening after 5 seconds. */
+pub fn restore_when_shown(window: &impl IsA<gtk4::Window>, (x, y): (i32, i32), z: ZPos) {
+    let Some(surface) = window.as_ref().surface() else { return };
+    let Some((xdisplay, xwindow)) = surface_handles(&surface) else { return };
+    let Ok(display) = surface.display().downcast::<X11Display>() else { return };
+    let Some(wm_state) = intern_atom(xdisplay, "WM_STATE") else { return };
+    // the listener's ticket, shared so that it can remove itself, or the timer can
+    let ticket = std::rc::Rc::new(std::cell::Cell::new(None));
+    let (own, done) = (display.clone(), ticket.clone());
+    // Safety: as in when_managed
+    let id = unsafe {
+        display.connect_xevent(move |_, event| {
+            let event = &*event;
+            if event.type_ == xlib::PropertyNotify
+                && event.property.window == xwindow
+                && event.property.atom == wm_state
+                && event.property.state == xlib::PropertyNewValue
+            {
+                let (ox, oy) = crate::monitors::origin();
+                move_xwindow(xdisplay, xwindow, x + ox, y + oy);
+                send_states(xdisplay, xwindow, z);
+                if let Some(id) = done.take() {
+                    own.disconnect(id);
+                }
+            }
+            gtk4::glib::Propagation::Proceed
+        })
+    };
+    ticket.set(Some(id));
+    gtk4::glib::timeout_add_local_once(std::time::Duration::from_secs(5), move || {
+        if let Some(id) = ticket.take() {
+            display.disconnect(id);
         }
-        change_states(display, xwindow, ADD, "_NET_WM_STATE_SKIP_TASKBAR", Some("_NET_WM_STATE_SKIP_PAGER"));
     });
 }
 

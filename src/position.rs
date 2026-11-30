@@ -55,12 +55,6 @@ pub enum ZPos {
 }
 
 impl ZPos {
-    /*  Read like Rainmeter's ReadInt (the whole number at the start); a value outside
-        -2..=2, or no number at all, is Normal */
-    pub fn parse(text: &str) -> ZPos {
-        crate::sectionvar::leading_int(text).map_or(ZPos::Normal, ZPos::from_number)
-    }
-
     // -2..=2 as in the settings file; any other number is Normal
     pub fn from_number(n: i32) -> ZPos {
         match n {
@@ -387,11 +381,10 @@ mod tests {
 
     #[test]
     fn z_positions() {
-        assert_eq!(ZPos::parse("-2"), ZPos::OnDesktop);
-        assert_eq!(ZPos::parse(" 1 "), ZPos::OnTop);
-        assert_eq!(ZPos::parse("2"), ZPos::Topmost);
-        assert_eq!(ZPos::parse("3"), ZPos::Normal);
-        assert_eq!(ZPos::parse(""), ZPos::Normal);
+        assert_eq!(ZPos::from_number(-2), ZPos::OnDesktop);
+        assert_eq!(ZPos::from_number(1), ZPos::OnTop);
+        assert_eq!(ZPos::from_number(2), ZPos::Topmost);
+        assert_eq!(ZPos::from_number(3), ZPos::Normal);
     }
 
     fn opts(x: &str, y: &str) -> Options {

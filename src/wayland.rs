@@ -39,7 +39,7 @@ pub fn setup(window: &impl IsA<gtk4::Window>, pos: (i32, i32), z: ZPos) -> bool 
     window.set_exclusive_zone(-1);
     window.set_anchor(Edge::Top, true);
     window.set_anchor(Edge::Left, true);
-    move_to(window, pos);
+    move_to(window, pos, true);
     true
 }
 
@@ -66,20 +66,25 @@ fn layer(z: ZPos) -> Layer {
 }
 
 /*  Moves a layer-shell window so its top-left corner is at (x, y), counted from the primary
-    monitor's top-left. The monitor is the one that holds that point (else the primary). */
-pub fn move_to(window: &impl IsA<gtk4::Window>, (x, y): (i32, i32)) {
+    monitor's top-left. With 'pick_monitor' , it goes on the monitor that holds that point
+    (else the primary). Without it (during a drag), it stays on its monitor, even past the 
+    edge: changing monitor hides and shows the window again, which breaks a drag. */
+pub fn move_to(window: &impl IsA<gtk4::Window>, (x, y): (i32, i32), pick_monitor: bool) {
     let window = window.as_ref();
     let (ox, oy) = crate::monitors::origin();
     // Back into GTK's coordinates, where the monitors' rectangles are
     let (gx, gy) = (x + ox, y + oy);
     let monitors = crate::monitors::gtk_monitors();
-    let monitor = monitors
-        .iter()
-        .find(|m| m.geometry().contains_point(gx, gy))
-        .or(monitors.first());
+    let current = window.monitor().filter(|_| !pick_monitor);
+    let monitor = current.or_else(|| {
+        monitors.iter().find(|m| m.geometry().contains_point(gx, gy)).or(monitors.first()).cloned()
+    });
     let Some(monitor) = monitor else { return };
     let r = monitor.geometry();
-    window.set_monitor(Some(monitor));
+    // only when it changes: each change hides and shows the window again
+    if window.monitor().as_ref() != Some(&monitor) {
+        window.set_monitor(Some(&monitor));
+    }
     window.set_margin(Edge::Left, gx - r.x());
     window.set_margin(Edge::Top, gy - r.y());
 }

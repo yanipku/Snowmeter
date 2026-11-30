@@ -26,29 +26,6 @@ pub fn fraction_in(value: f64, min: f64, max: f64) -> f64 {
     if p.is_finite() { p.clamp(0.0, 1.0) } else { 0.0 }
 }
 
-/*  Reads a number option such as MinValue. It may be a (formula).
-    Bad values are reported and ignored. */
-pub fn number_option(
-    section: &Section,
-    key: &str,
-    vars: &HashMap<String, String>,
-) -> Option<f64> {
-    let raw = section.options.get(key)?;
-    let text = ini::resolve(raw, vars);
-    match formula::parse_number(&text) {
-        Ok(n) => Some(n),
-        Err(e) => {
-            let hint = if text.contains('[') {
-                " (references to other measures need DynamicVariables=1)"
-            } else {
-                ""
-            };
-            section_log(Level::Error, &section.name, &format!("cannot read {key}={text}: {e}{hint}, ignoring it"));
-            None
-        }
-    }
-}
-
 pub trait Measure {
     fn name(&self) -> &str;
     fn update(&mut self);
@@ -151,18 +128,16 @@ impl Switch {
     //OnUpdateAction and OnChangeAction, with #var# filled in now and [#var] left for when it runs
     fn read_on_update(&mut self) {
         let Some(src) = &self.source else { return };
-        self.on_update = src.options.get("onupdateaction")
-            .map(|v| ini::resolve(v, &self.vars))
+        self.on_update = src.get("onupdateaction", &self.vars)
             .unwrap_or_default();
-        self.on_change = src.options.get("onchangeaction")
-            .map(|v| ini::resolve(v, &self.vars))
+        self.on_change = src.get("onchangeaction", &self.vars)
             .unwrap_or_default();
     }
 
     // Grop=, with #var# filled in. read again after !setOption, as in Rainmeter.
     fn read_group(&mut self) {
         let Some(src) = &self.source else { return };
-        let text = src.options.get("group").map(|v| ini::resolve(v, &self.vars)).unwrap_or_default();
+        let text = src.get("group", &self.vars).unwrap_or_default();
         self.groups = Groups::read_group(&text);
     }
 
@@ -226,7 +201,7 @@ impl Switch {
         let Some(src) = &self.source else { return };
         let options = sectionvar::expand_options(&src.options, &self.vars, values, &Default::default());
         let section = Section { name: src.name.clone(), options };
-        let flag = |key: &str| number_option(&section, key, &self.vars).unwrap_or(0.0) != 0.0;
+        let flag = |key: &str| section.number(key, &self.vars).unwrap_or(0.0) != 0.0;
         (self.disabled, self.paused) = (flag("disabled"), flag("paused"));
         self.inner.reread(&section, &self.vars);
         self.read_on_update();
@@ -335,21 +310,21 @@ impl Ranged {
         [Name] references and all, and read again on every update; otherwise they are
         fixed numbers. */
     pub fn read_range(&mut self, section: &Section, vars: &HashMap<String, String>) {
-        let dynamic = number_option(section, "dynamicvariables", vars).unwrap_or(0.0) != 0.0;
+        let dynamic = section.number("dynamicvariables", vars).unwrap_or(0.0) != 0.0;
         if dynamic {
             let source = |key: &str| {
-                section.options.get(key).map(|v| ini::resolve_nested(&ini::resolve(v, vars), vars))
+                section.get(key, vars).map(|v| ini::resolve_nested(&v, vars))
             };
             self.min_src = source("minvalue");
             self.max_src = source("maxvalue");
             (self.min, self.max) = (None, None); // until the next update reads them
         } else {
             (self.min_src, self.max_src) = (None, None);
-            self.min = number_option(section, "minvalue", vars);
-            self.max = number_option(section, "maxvalue", vars);
+            self.min = section.number("minvalue", vars);
+            self.max = section.number("maxvalue", vars);
         }
         self.complained = false;
-        self.invert = number_option(section, "invertmeasure", vars).unwrap_or(0.0) != 0.0;
+        self.invert = section.number("invertmeasure", vars).unwrap_or(0.0) != 0.0;
     }
 }
 

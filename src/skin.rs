@@ -1,10 +1,10 @@
 use crate::group::Groups;
 use crate::{blur, calc, clock, cpu, fonts, formula, ini, memory};
 use crate::log::{section_log, Level};
-use crate::measure::{number_option, Measure, Ranged, Switch};
+use crate::measure::{Measure, Ranged, Switch};
 use crate::meter::{self, Layout, Meter};
 use crate::mouse::{MouseActions, MouseEvent};
-use crate::sectionvar::leading_int;
+use crate::parse::{four_int, whole_number};
 use gtk4::cairo;
 use gtk4::gdk::prelude::GdkCairoContextExt;
 use gtk4::gdk_pixbuf::Pixbuf;
@@ -99,7 +99,6 @@ pub struct Skin {
     pub measures: Vec<Box<dyn Measure>>,
     pub meters: Vec<Meter>,
     pub update_ms: Option<u64>,                 // None: no more updates (Update below 0, or !setUpdate -1)
-    #[allow(dead_code)]                         //read once a skin can be hidden (!hide, next up 11)
     pub invisible_ms: Option<u64>,              // Update=... | Invisible N: the rate while hidden (None: no change)
     pub background: Option<Background>,         // BackgroundMode 0 or 2 (None = 1: nothing painted)
     pub bevel: Option<meter::Bevel>,            //BevelType, BevelColor, BevelColor2, (BackgroudMode=2 only)
@@ -116,6 +115,7 @@ pub struct Skin {
     pub on_close: Option<String>,
     pub on_focus: Option<String>,
     pub on_unfocus: Option<String>,
+    pub on_visibility: Option<String>,          // OnVisibilityChange (Rainmeter's name has no "Action")
     pub vars: HashMap<String, String>,          // the variable table, kept so !SetVariable can change it
     pub file: PathBuf,                          // the skin's .ini, the skins folder and the settings folder:
     pub skins_root: PathBuf,                    // what load() needs to read the skin again for !Refresh
@@ -131,6 +131,11 @@ pub struct Skin {
 }
 
 impl Skin {
+    // The skin's .ini file name, e.g. "Clock.ini"
+    pub fn file_name(&self) -> String {
+        file_name(&self.file)
+    }
+
     /*  The action a mouse event at (x, y) in the window runs, if any,
         with the name of the section it belongs to */
     pub fn action_at(&self, x: f64, y: f64, event: MouseEvent) -> Option<(&str, &str)> {
@@ -275,7 +280,7 @@ fn read_update(text: &str) -> (i64, Option<u64>, bool) {
     None = the whole window (no BlurRegion), else the shape of BlurRegion, BlurRegion2, ...
     up to the first empty one, as Rainmeter reads them. A bad shape is logged as a warninhg. */
 fn read_blur(get: impl Fn(&str) -> Option<String>) -> (bool, Option<blur::Region>) {
-    let on = get("blur").and_then(|v| formula::parse_number(&v).ok()).is_some_and(|n| n != 0.0);
+    let on = whole_number(&get("blur").unwrap_or_default(), 0, "Rainmeter", "Blur") != 0;
     if !on {
         return (false, None);
     }
@@ -311,36 +316,34 @@ fn read_defaults(get: impl Fn(&str) -> Option<String>) -> Vec<(&'static str, Str
             out.push((key, v.trim().to_string()));
         }
     }
+    // Rainmeter logs a broken formula with the key it read: defaultAlwaysOnTop in [Rainmeter]
+    let int = |v: &str, default: i32, key: &str| whole_number(v, default, "Rainmeter", &format!("Default{key}"));
     if let Some(v) = set("alwaysOnTop") {
-        out.push(("AlwaysOnTop", whole_number(&v).to_string()));
+        out.push(("AlwaysOnTop", int(&v, 0, "AlwaysOnTop").to_string()));
     }
-    // OnHover, or its old name HideOnMouseOver when Onhover isn'T set
+    /*  OnHover, or its old name HideOnMouseOver. A broken OnHover formula falls back to
+        HideOnMouseOver's value, because Rainmeter read OnHover with that as its defrault. */
+    let old = set("HideOnMouseOver").map(|v| int(&v, 0, "HideOnMouseOver"));
     if let Some(v) = set("OnHover").or_else(|| set("HideOnMouseOver")) {
-        out.push(("OnHover", whole_number(&v).to_string()));
+        out.push(("OnHover", int(&v, old.unwrap_or(0), "OnHover").to_string()));
+    } else if let Some(n) = old {
+        out.push(("OnHover", n.to_string()));
     }
-    for key in ["Draggable", "SnapEdges", "ClickThrough", "KeemOnScree", "SavePosition","StartHidden", "AutoSelectScreen"] {
+    // On/off settings, with Rainmeter's ReadBool defaults (used when a formula is broken)
+    let bools = [("Draggable", 1), ("SnapEdges", 1), ("ClickThrough",0), ("KeepOnScreen", 1), 
+    ("SavePosition", 1),("StartHidden", 0), ("AutoSelectScreen", 0)];
+    for (key, default) in bools {
         if let Some(v) = set(key) {
-            out.push((key, if whole_number(&v) != 0 { "1" } else { "0" }.to_string()));
+            out.push((key, if int(&v, default, key) != 0 { "1" } else { "0" }.to_string()));
         }
     }
     if let Some(v) = set("AlphaValue") {
-        out.push(("AlphaValue", whole_number(&v).clamp(0, 255).to_string()));
+        out.push(("AlphaValue", int(&v, 255, "AlphaValue").clamp(0, 255).to_string()));
     }
     if let Some(v) = set("FadeDuration") {
-        out.push(("FadeDuration", whole_number(&v).max(0).to_string()));
+        out.push(("FadeDuration", int(&v, 250, "FadeDuration").max(0).to_string()));
     }
     out
-}
-
-/*  A whole nomber as Rainmeter's ReadInt read it: a (formula), else the nomber at the 
-    start ("12px" = 12, like C's wcstol). Anything else is 0. */
-pub fn whole_number(text: &str) -> i32 {
-    let text = text.trim();
-    if text.starts_with('(') {
-        formula::parse_number(text).map_or(0, |n| n as i32)
-    } else {
-        leading_int(text).unwrap_or(0)
-    }
 }
 
 /*  The variables as one section sees them: everything, plus #CURRENTSECTION#
@@ -446,9 +449,14 @@ fn apply_meter_styles(
     ini::Section { name: section.name.clone(), options }
 }
 
+// The last part of a path as text, e.g. "Clock.ini" (empty if there is none)
+pub fn file_name(path: &Path) -> String {
+    path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
 // The log source for a skin: its config and file name, like illustro\Clock\Clock.ini
 pub fn log_source(config: &str, file: &Path) -> Rc<str> {
-    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let name = file_name(file);
     format!("{config}\\{name}").into()
 }
 
@@ -478,18 +486,12 @@ pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path) -> Result<
     builtin.insert("currentpath".to_string(), dir(&base_dir));
     builtin.insert("rootconfigpath".to_string(), dir(&root_config));
     builtin.insert("skinspath".to_string(), dir(skins_root));
-    builtin.insert(
-        "currentfile".to_string(),
-        skin_file
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default(),
-    );
+    builtin.insert("currentfile".to_string(), file_name(skin_file));
 
     // Config names use backslashes as on Windows (illustro\Clock), since skins pass them to bangs
     let config_name = |p: &Path| match p.strip_prefix(skins_root) {
         Ok(rel) if !rel.as_os_str().is_empty() => rel.to_string_lossy().replace('/', "\\"),
-        _ => p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+        _ => file_name(p),
     };
     let config = config_name(&base_dir);
     builtin.insert("currentconfig".to_string(), config.clone());
@@ -557,7 +559,7 @@ pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path) -> Result<
         ranged.read_range(section, &vars);
 
         // Disabled= / Paused=: the Switch goes outside, so bangs can reach it (switch_mut)
-        let flag = |key: &str| number_option(section, key, &vars).unwrap_or(0.0) != 0.0;
+        let flag = |key: &str| section.number(key, &vars).unwrap_or(0.0) != 0.0;
         let switch = Switch::new(Box::new(ranged), flag("disabled"), flag("paused"));
         measures.push(Box::new(switch.with_source(section, &vars)));
     }
@@ -568,14 +570,19 @@ pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path) -> Result<
     // Fonts must be loaded before the meters, which measure their text when built
     let rm = ini.section("Rainmeter");
     fonts::load_skin_fonts(&root_config.join("@Resources"), &base_dir, |key| {
-        rm.and_then(|s| s.options.get(key)).map(|v| ini::resolve(v, &vars))
+        rm.and_then(|s| s.get(key, &vars))
     });
 
+    // [Rainmeter] options, with #variables# filled in
+    let get = |key: &str| {
+        rm.and_then(|s| s.get(key, &vars))
+    };
+    /*  A whole_number option, formulas allowed, as Rainmeter's ReadInt / ReadBool (!= 0).
+        all of them default to 0. the key is written as Rainmeter spell it, for the log
+        of a broken formula; it's looked up in lower case. */
+    let int = |key: &str| whole_number(&get(&key.to_lowercase()).unwrap_or_default(), 0, "Rainmeter", key);
     //AccurateText=1: exact text boxes. 0 (the default) adds GDI+'s spacing, as Rainmeter does
-    let accurate_text = rm
-        .and_then(|s| s.options.get("accuratetext"))
-        .and_then(|v| formula::parse_number(&ini::resolve(v, &vars)).ok())
-        .is_some_and(|n| n != 0.0);
+    let accurate_text = int("AccurateText") != 0;
 
     /*  Pass 2: meters, in order. Each is placed as soon as it is built, so [MeterName:X]
         and relative positions (X=10R) can use the meters before it. */
@@ -599,48 +606,27 @@ pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path) -> Result<
         }
     }
 
-    // [Rainmeter] section: Update, DynamicWindowSize, BackgroundMode=2 + SolidColor/SolidColor2/GradientAngle
-    let get = |key: &str| {
-        rm.and_then(|s| s.options.get(key))
-            .map(|v| ini::resolve(v, &vars))
-    };
-    // Update=N | Invisible M (see read_update); N below 0 = update once at load, then never again
+    /*  [Rainmeter] section: Update, DynamicWindowSize, BackgroundMode=2 + SolidColor/SolidColor2/GradientAngle
+        Update=N | Invisible M (see read_update); N below 0 = update once at load, then never again */
     let update_text = get("update").unwrap_or_default();
     let (update_ms, invisible_ms, ok) = read_update(&update_text);
     if !ok {
-        section_log(Level::Error, "Rainmeter", &format!("Invalide Update: {update_text}"));
+        section_log(Level::Error, "Rainmeter", &format!("Invalid Update: {update_text}"));
     }
-    let dynamic_window = get("dynamicwindowsize")
-        .and_then(|v| formula::parse_number(&v).ok())
-        .unwrap_or(0.0)
-        != 0.0;
+    let dynamic_window = int("DynamicWindowSize") != 0;
     // SkinWidth / SkinHeight: whole numbers, formulas allowed; 0 or less = not set
-    let int = |key: &str| {
-        get(key)
-        .and_then(|v| formula::parse_number(&v).ok())
-        .map_or(0, |n| n as i32)
-    };
-    let fixed_size = (int("skinwidth"), int("skinheight"));
+    let fixed_size = (int("SkinWidth"), int("SkinHeight"));
     // Group=A|B: the skin's groups, for bangs like !RefreshGroup
     let groups = Groups::read_group(&get("group").unwrap_or_default());
     // ToolTipHidden=1: tooltips off for every meter that doesn't turn its own back on
-    let tooltip_hidden = int("tooltiphidden") != 0;
-    /*  Left,Top,Right,Bottom: whole numbers, formulas allowed; missing = 0
-        (DragMargins, BackgroundMargins: both use Rainmeter's ReadRECT) */
-    let rect = |key: &str| {
-        let mut r = [0; 4];
-        if let Some(v) = get(key) {
-            for (slot, part) in r.iter_mut().zip(v.split(',')) {
-                *slot = formula::parse_number(part.trim()).map_or(0, |n| n as i32);
-            }
-        }
-        r
-    };
+    let tooltip_hidden = int("ToolTipHidden") != 0;
+    // DragMargins, BackgroundMargins: Rainmeter's ReadRect; missing = all 0
+    let rect = |key: &str| get(key).map_or([0;4], |v| four_int(&v));
     let drag_margins = rect("dragmargins");
     let background_margins = rect("backgroundmargins");
     /* BackgroundMode: 0 = image (the default), 1 = nothing, 2 = solid color, 3 = scaled image
        Mode with no Background= becomes 1, as in Skin.cpp. */
-    let mode = int("backgroundmode");
+    let mode = int("BackgroundMode");
     let background = match mode {
         2 => {
             // SolidColor default to gray (as in skin.cpp), SolideColor2 to SolidColor, GradientAngle to 0
@@ -673,7 +659,7 @@ pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path) -> Result<
         let black = meter::Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0};
         let color = get("bevelcolor").and_then(|v| meter::parse_color(&v)).unwrap_or(white);
         let color2 = get("bevelcolor2").and_then(|v| meter::parse_color(&v)).unwrap_or(black);
-        meter::Bevel::new(int("beveltype"), color, color2)
+        meter::Bevel::new(int("BevelType"), color, color2)
     } else {
         None
     };
@@ -685,8 +671,7 @@ pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path) -> Result<
         [#Var] when they run; an empty one counts as not set. */
     let rm_vars = section_vars(&vars, "Rainmeter");
     let action = |key: &str| {
-        rm.and_then(|s| s.options.get(key))
-            .map(|v| ini::resolve(v, &rm_vars))
+        rm.and_then(|s| s.get(key, &rm_vars))
             .filter(|a| !a.trim().is_empty())
     };
     let on_refresh = action("onrefreshaction");
@@ -694,6 +679,7 @@ pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path) -> Result<
     let on_close = action("oncloseaction");
     let on_focus = action("onfocusaction");
     let on_unfocus = action("onunfocusaction");
+    let on_visibility = action("onvisibilitychange");
 
     /*   ContextTitle / ContextAction (2, 3, ...) are kept raw: the menu reads them each time it
         opens, with the variables of the moment, and !SetOption can change them */
@@ -727,6 +713,7 @@ pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path) -> Result<
         on_close,
         on_focus,
         on_unfocus,
+        on_visibility,
         vars,
         file: skin_file.to_path_buf(),
         skins_root: skins_root.to_path_buf(),

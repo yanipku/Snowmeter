@@ -14,11 +14,12 @@ use std::cell::Cell;
 // What the window tells us about the skin being worked on
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SkinInfo {
-    pub x: i32, // top-left corner, counted from the primary monitor's top-left
+    pub x: i32,         // top-left corner, counted from the primary monitor's top-left
     pub y: i32,
     pub w: i32,
     pub h: i32,
     pub z: ZPos,
+    pub visible: bool,  // [$SkinVisible]: not hidden (Rainmeter also counts covered as hidden)
 }
 
 thread_local! {
@@ -66,7 +67,7 @@ fn skin_var(rest: &str, info: &SkinInfo, rects: &[gdk::Rectangle], monitors: &[g
         "zpos" => Some(info.z.number().to_string()),
         "dpifactor" => Some(scale.to_string()),
         "zoomfactor" => Some("1".to_string()),
-        "visible" => Some("1".to_string()), // we can't tell if other windows cover it
+        "visible" => Some(if info.visible { "1" } else { "0" }.to_string()), 
         _ => None,
     }
 }
@@ -167,7 +168,7 @@ mod tests {
     #[test]
     fn skin_variables() {
         // No GTK in tests, so no monitors: the skin's own values still work
-        let info = SkinInfo { x: 120, y: 80, w: 300, h: 200, z: ZPos::OnTop };
+        let info = SkinInfo { x: 120, y: 80, w: 300, h: 200, z: ZPos::OnTop, visible: true };
         with_skin(info, || {
             assert_eq!(lookup("SkinX").as_deref(), Some("120"));
             assert_eq!(lookup("skiny").as_deref(), Some("80"));
@@ -175,6 +176,7 @@ mod tests {
             assert_eq!(lookup("SkinH").as_deref(), Some("200"));
             assert_eq!(lookup("SkinPhysicalW").as_deref(), Some("300"));
             assert_eq!(lookup("SkinZPos").as_deref(), Some("1"));
+            assert_eq!(lookup("SkinVisible").as_deref(), Some("1"));
             assert_eq!(lookup("SkinWobble"), None);
             assert_eq!(lookup("DisplayCount").as_deref(), Some("0"));
             assert_eq!(lookup("Display3W").as_deref(), Some("0")); // no such monitor: zeros

@@ -1,13 +1,13 @@
 use crate::ini::Ini;
-use crate::log::{log, Level};
+use crate::log::{log, with_source, Level};
+use crate::parse::whole_number;
 use crate::paths;
 use crate::position::{eval_formula, Options, ZPos};
-use crate::sectionvar::leading_int;
-use crate::skin::whole_number;
 use crate::textfile;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 const MAX_DEPTH: usize = 6;
 
@@ -345,6 +345,7 @@ pub struct SkinSettings {
     pub group: String,          // Group=: the config's groups (the skin file can add more)
     pub alpha: u8,              // AlphaValue=, 0 (invisible) to 255 (opaque), default 255
     pub fade_duration: u32,     // FadeDuration=, in ms, default 250 (0 = no fade)
+    pub start_hidden: bool,     // StartHidden=, default 0 (1 = load without showing)
 }
 
 /*  Reads a config's window settings, reading the file once. Missing ones get
@@ -352,16 +353,23 @@ pub struct SkinSettings {
 pub fn read_skin_settings(cfg: &Config, config: &str) -> SkinSettings {
     let text = textfile::read_text(&cfg.file).unwrap_or_default();
     let ini = Ini::parse(&text);
-    let section = ini.section(&config.trim().replace('/', "\\"));
+    let name = config.trim().replace('/', "\\");
+    let section = ini.section(&name);
     let get = |key: &str| section.and_then(|s| s.options.get(key)).map(|v| v.trim().to_string());
-    // Rainmeter's ReadBool: the whole number at the start, 0 = false
-    let get_bool = |key: &str, default: bool| get(key).map_or(default, |v| leading_int(&v).unwrap_or(0) != 0);
+    /*  Rainmeter's ReadInt / ReadBool (!= 0): a whole number, formulas allowed. A broken
+        formula is logged from this config: Formula: ... in key "AlphaValue" in [Demo/Demo] */
+    let source: Rc<str> = Rc::from(name.as_str());
+    let int = |key: &str, default: i32| {
+        let text = get(&key.to_lowercase()).unwrap_or_default();
+        with_source(&source, || whole_number(&text, default, &name, key))
+    };
+    let get_bool = |key: &str, default: bool| int(key, i32::from(default)) != 0;
 
     // A (formula) is worked out here, once as Rainmeter does when it reads them
     let or_zero = |key: &str| {
         let (text, error) = eval_formula(&get(key).unwrap_or_else(|| "0".into()));
         if let Some(error) = error {
-            log(Level::Error, &config.replace('/', "\\"), &error);
+            log(Level::Error, &name, &error);
         }
         text
     };
@@ -373,15 +381,16 @@ pub fn read_skin_settings(cfg: &Config, config: &str) -> SkinSettings {
     };
     SkinSettings {
         position,
-        z: get("alwaysontop").map_or(ZPos::Normal, |v| ZPos::parse(&v)),
+        z: ZPos::from_number(int("AlwaysOnTop", 0)),
         draggable: get_bool("draggable", true),
         click_through: get_bool("clickthrough", false),
         keep_on_screen: get_bool("keeponscreen", true),
         snap_edges: get_bool("snapedges", true),
         save_position: get_bool("saveposition", true),
         group: get("group").unwrap_or_default(),
-        alpha: get("alphavalue").map_or(255, |v| whole_number(&v).clamp(0, 255) as u8),
-        fade_duration: get("fadeduration").map_or(250, |v| whole_number(&v).max(0) as u32),
+        alpha: int("AlphaValue", 255).clamp(0, 255) as u8,
+        fade_duration: int("FadeDuration", 250).max(0) as u32,
+        start_hidden: get_bool("StartHidden", false),
     }
 }
 

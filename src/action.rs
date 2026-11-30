@@ -1,11 +1,12 @@
 /*  Action strings, such as LeftMouseUpAction=[!ShowMeter A][!Redraw], and the bangs in them.
     Follows Rainmeter's CommandHandler::ExecuteCommand (Library/CommandHandler.cpp).*/
 
+use crate::{blur, formula, paths, textfile, writekey};
+use crate::log::{log, skin_log, Level};
+use crate::measure::Measure;
+use crate::parse::whole_number;
 use crate::position::ZPos;
 use crate::skin::Skin;
-use crate::measure::Measure;
-use crate::log::{log, skin_log, Level};
-use crate::{blur, formula, paths, textfile, writekey};
 use std::path::Path;
 
 // What the window has to do after a bang, since bangs can't reach the window themselves
@@ -58,7 +59,12 @@ pub enum WindowBang {
     ClickThrough(i32),
     KeepOnScreen(i32),
     SnapEdges(i32),
-    Move(i32, i32), // !Move X Y: where the skin's top-left corner goes (primary monitor = 0,0)
+    Move(i32, i32),     // !Move X Y: where the skin's top-left corner goes (primary monitor = 0,0)
+    Transparency(u8),   // !SetTransparency: the new alpha, 0 (invisible) to 255; not saved
+    FadeDuration(u32),  // !FadeDuration: in ms, used from the next fade on
+    Show,               // !Show, !Hide, !Toggle: show or hide the window (not saved)
+    Hide,
+    Toggle,
 }
 
 // A setting's new value from one of those numbers and its value now
@@ -92,6 +98,7 @@ fn arg_count(bang: &str) -> Option<usize> {
         "redraw" | "update" | "refresh" => Some(0),
         "skinmenu" | "skincustommenu" => Some(0),
         "showblur" | "hideblur" | "toggleblur" => Some(0),
+        "show" | "hide" | "toggle" => Some(0),
         "addblur" | "removeblur" => Some(1),
         "showmeter" | "hidemeter" | "togglemeter" => Some(1),
         "showmetergroup" | "hidemetergroup" | "togglemetergroup" => Some(1),
@@ -102,11 +109,12 @@ fn arg_count(bang: &str) -> Option<usize> {
         "enablemeasuregroup" | "disablemeasuregroup" | "togglemeasuregroup" => Some(1),
         "pausemeasuregroup" | "unpausemeasuregroup" | "togglepausemeasuregroup" => Some(1),
         "zpos" | "changezpos" | "draggable" | "clickthrough" | "keeponscreen" | "snapedges" => Some(1),
-        "setvariable" | "move" => Some(2),
         "setupdate" => Some(1),
+        "settransparency" | "fadeduration" => Some(1),
+        "setvariable" | "move" => Some(2),
+        "commandmeasure" | "commandmeasuregroup" => Some(2),
         "setoption" => Some(3),
         "setoptiongroup" => Some(3),
-        "commandmeasure" | "commandmeasuregroup" => Some(2),
         _ => None,
     }
 }
@@ -116,7 +124,7 @@ fn group_base(bang: &str) -> Option<&str> {
     let base = bang.strip_suffix("group")?;
     match base {
         "refresh" | "update" | "redraw" | "zpos" | "clickthrough" | "draggable"| "snapedges"
-        | "keeponscreen" | "setvariable" => Some(base),
+        | "keeponscreen" | "setvariable" | "settransparency" | "fadeduration" => Some(base),
         _ => None,
     }
 }
@@ -340,7 +348,7 @@ pub fn execute(skin: &mut Skin, cmd: &str) -> After {
                 return After::Nothing;
             };
             // Rainmeter's ParseInt: a number or a (formula), else 1000; -1 or less stop updates
-            let n = formula::parse_number(arg).map_or(1000, |n| n as i32);
+            let n = whole_number(arg, 1000, "", "");
             After::SetUpdate(if n < 0 { None } else { Some((n as u64).max(50)) })
         }
         "updatemeter" | "updatemeasure" => {
@@ -404,7 +412,7 @@ pub fn execute(skin: &mut Skin, cmd: &str) -> After {
         }
         "zpos" | "changezpos" | "draggable" | "clickthrough" | "keeponscreen" | "snapedges" => {
             // Rainmeter's ParseInt: a number or a (formula), the fraction dropped; else 0
-            let n = args.first().and_then(|a| formula::parse_number(a).ok()).map_or(0, |n| n as i32);
+            let n = args.first().map_or(0, |a| whole_number(a, 0, "", ""));
             After::Window(match lower.as_str() {
                 "draggable" => WindowBang::Draggable(n),
                 "clickthrough" => WindowBang::ClickThrough(n),
@@ -419,8 +427,22 @@ pub fn execute(skin: &mut Skin, cmd: &str) -> After {
                 return After::Nothing;
             };
             // ParseInt again: a number or a (formula), the fraction dropped; else 0
-            let int = |a: &str| formula::parse_number(a).map_or(0, |n| n as i32);
+            let int = |a: &str| whole_number(a, 0, "", "");
             After::Window(WindowBang::Move(int(x), int(y)))
+        }
+        "show" => After::Window(WindowBang::Show),
+        "hide" => After::Window(WindowBang::Hide),
+        "toggle" => After::Window(WindowBang::Toggle),
+        "settransparency" | "fadeduration" => {
+            let Some(arg) = args.first() else {
+                skin_log(Level::Error, &format!("!{name}: Incorrect number of arguments"));
+                return After::Nothing;
+            };
+            After::Window(if lower == "settransparency" {
+                WindowBang::Transparency(whole_number(arg, 255, "", "").clamp(0, 255) as u8)
+            } else {
+                WindowBang::FadeDuration(whole_number(arg, 0, "", "").max(0) as u32)
+            })
         }
         "log" => {
             // !Log "text" [Notice|Warning|Error|Debug] (Rainmeter's DoLogBang). No text: noting

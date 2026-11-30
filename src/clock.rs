@@ -1,6 +1,7 @@
-use crate::ini::{self, Section};
+use crate::ini::Section;
 use crate::log::{section_log, Level};
 use crate::measure::Measure;
+use crate::parse::leading_number;
 use std::collections::HashMap;
 use chrono::{DateTime, FixedOffset, Local, Utc};
 use std::fmt::Write;
@@ -23,40 +24,6 @@ const SECONDS_1601_TO_1970: i64 = 11_644_473_600;
 // Rainmeter's timestamp: whole seconds since 1601-01-01, in the measure's own time zone
 fn windows_timestamp(dt: &DateTime<FixedOffset>) -> f64 {
     (dt.timestamp() + i64::from(dt.offset().local_minus_utc()) + SECONDS_1601_TO_1970) as f64
-}
-
-/*  The number at the start of `s`, the way C's wcstod reads it: spaces skipped, then
-    an optional sign, digits, a '.', more digits and an exponent. 0 if there's no number. */
-fn leading_number(s: &str) -> f64 {
-    let s = s.trim_start();
-    let b = s.as_bytes();
-    let digits = |mut i: usize| {
-        while i < b.len() && b[i].is_ascii_digit() {
-            i += 1;
-        }
-        i
-    };
-    let mut end = usize::from(s.starts_with(['+', '-']));
-    let int_end = digits(end);
-    let mut seen = int_end > end;
-    end = int_end;
-    if b.get(end) == Some(&b'.') {
-        let frac_end = digits(end + 1);
-        seen |= frac_end > end + 1;
-        end = frac_end;
-    }
-    if !seen {
-        return 0.0;
-    }
-    // An exponent counts only if digits follow it ("5e" is just 5)
-    if matches!(b.get(end), Some(b'e' | b'E')) {
-        let sign = usize::from(matches!(b.get(end + 1), Some(b'+' | b'-')));
-        let exp_end = digits(end + 1 + sign);
-        if exp_end > end + 1 + sign {
-            end = exp_end;
-        }
-    }
-    s[..end].parse().unwrap_or(0.0)
 }
 
 /*  Formats a time, returning None if the format string is invalid.
@@ -104,11 +71,9 @@ impl TimeMeasure {
     /*  A Time measure from its section: Format (empty: the default text, and the value is
         a timestamp) and TimeZone (hours from UTC; missing: this computer's local time) */
     pub fn from_options(section: &Section, vars: &HashMap<String, String>) -> TimeMeasure {
-        let format = section.options.get("format").map(|v| ini::resolve(v, vars)).unwrap_or_default();
+        let format = section.get("format", vars).unwrap_or_default();
         let tz = section
-            .options
-            .get("timezone")
-            .map(|v| ini::resolve(v, vars))
+            .get("timezone", vars)
             .and_then(|v| v.trim().parse::<f64>().ok());
         TimeMeasure::new(&section.name, &format, tz)
     }
@@ -166,18 +131,6 @@ impl Measure for TimeMeasure {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn number_from_text_like_wcstod() {
-        assert_eq!(leading_number("14"), 14.0);
-        assert_eq!(leading_number("14:05"), 14.0);
-        assert_eq!(leading_number("  -2.5x"), -2.5);
-        assert_eq!(leading_number(".5"), 0.5);
-        assert_eq!(leading_number("1e3"), 1000.0);
-        assert_eq!(leading_number("5e"), 5.0);
-        assert_eq!(leading_number("Monday"), 0.0);
-        assert_eq!(leading_number(""), 0.0);
-    }
 
     #[test]
     fn timestamp_counts_from_1601_in_local_time() {
