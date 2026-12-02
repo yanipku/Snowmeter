@@ -65,6 +65,10 @@ pub enum WindowBang {
     Show,               // !Show, !Hide, !Toggle: show or hide the window (not saved)
     Hide,
     Toggle,
+    ShowFade,           // !ShowFade, !HideFade, !ToggleFade: the same, with a fade
+    HideFade,
+    ToggleFade,
+    ForceVisible,       // !ForceEnableVisibleMode: counts as visible until the next refresh
 }
 
 // A setting's new value from one of those numbers and its value now
@@ -99,6 +103,8 @@ fn arg_count(bang: &str) -> Option<usize> {
         "skinmenu" | "skincustommenu" => Some(0),
         "showblur" | "hideblur" | "toggleblur" => Some(0),
         "show" | "hide" | "toggle" => Some(0),
+        "showfade" | "hidefade" | "togglefade" => Some(0),
+        "forceenablevisiblemode" => Some(0),
         "addblur" | "removeblur" => Some(1),
         "showmeter" | "hidemeter" | "togglemeter" => Some(1),
         "showmetergroup" | "hidemetergroup" | "togglemetergroup" => Some(1),
@@ -124,7 +130,8 @@ fn group_base(bang: &str) -> Option<&str> {
     let base = bang.strip_suffix("group")?;
     match base {
         "refresh" | "update" | "redraw" | "zpos" | "clickthrough" | "draggable"| "snapedges"
-        | "keeponscreen" | "setvariable" | "settransparency" | "fadeduration" => Some(base),
+        | "keeponscreen" | "setvariable" | "settransparency" | "fadeduration"
+        | "show" | "hide" | "toggle" | "showfade" | "hidefade" | "togglefade" => Some(base),
         _ => None,
     }
 }
@@ -433,6 +440,10 @@ pub fn execute(skin: &mut Skin, cmd: &str) -> After {
         "show" => After::Window(WindowBang::Show),
         "hide" => After::Window(WindowBang::Hide),
         "toggle" => After::Window(WindowBang::Toggle),
+        "showfade" => After::Window(WindowBang::ShowFade),
+        "hidefade" => After::Window(WindowBang::HideFade),
+        "togglefade" => After::Window(WindowBang::ToggleFade),
+        "forceenablevisiblemode" => After::Window(WindowBang::ForceVisible),
         "settransparency" | "fadeduration" => {
             let Some(arg) = args.first() else {
                 skin_log(Level::Error, &format!("!{name}: Incorrect number of arguments"));
@@ -678,7 +689,11 @@ mod tests {
         assert_eq!(target("!DisableMeasureGroup clocks"), Target::This);
         assert_eq!(target("!PauseMeasureGroup Clocks Other"), config("Other"));
         assert_eq!(target("!ToggleMeterGroup Bars Other") , config("Other"));
-        // !CommantMeasure take two: the measure and the command
+        // The show/hide group bangs take only the group: the plain ones, a config
+        assert_eq!(target("!HideFadeGroup test"), Target::Group("test".to_string()));
+        assert_eq!(target("!ToggleGroup"), Target::Nowhere);
+        assert_eq!(target("!ForceEnableVisibleMode Other"), config("Other"));
+        // !CommandMeasure take two: the measure and the command
         assert_eq!(target(r#"!CommandMeasure Script "Run()" Other"#), config("Other"));
         assert_eq!(target(r#"!CommandMeasureGroup Scripts "Run()" Other"#), config("Other"));
         // !SetOption takes three

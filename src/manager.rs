@@ -383,6 +383,8 @@ struct SkinWindow {
     unmapped_at: Cell<Option<(i32, i32)>>,
     // false while the skin loads: its visibility is "unknown", which counts as visible (Rainmeter)
     tracked: Cell<bool>,
+    // !ForceEnableVisibleMode: counts as visible until the next refresh (Rainmeter's m_OcclusionTrackingDisabled)
+    forced: Cell<bool>,
     // Update=... | Invisible N: the timer's updates skipped while hidden, and when the last update ran
     skipped: Cell<u32>,
     last_update: Cell<Option<Instant>>,
@@ -463,6 +465,7 @@ impl SkinWindow {
                 blank: Cell::new(false),
                 unmapped_at: Cell::new(None),
                 tracked: Cell::new(false),
+                forced: Cell::new(false),
                 skipped: Cell::new(0),
                 last_update: Cell::new(None),
             }
@@ -811,7 +814,11 @@ impl SkinWindow {
             WindowBang::FadeDuration(ms) => return self.new_fade_duration.set(Some(ms)),
             WindowBang::Show => return self.show_bang(true),
             WindowBang::Hide => return self.show_bang(false),
-            WindowBang::Toggle => return self.show_bang(self.hidden.get()), 
+            WindowBang::Toggle => return self.show_bang(self.hidden.get()),
+            WindowBang::ShowFade => return self.fade_bang(true),
+            WindowBang::HideFade => return self.fade_bang(false),
+            WindowBang::ToggleFade => return self.fade_bang(self.hidden.get()),
+            WindowBang::ForceVisible => return self.force_visible(),
         };
         self.save(key, &value);
     }
@@ -856,6 +863,18 @@ impl SkinWindow {
         self.set_shown(show);
     }
 
+    /*  !ShowFade / !HdeFAde / !ToggleFade, as Rainmeter's ShowFade/HideFade: the flag, then
+        a fade, only when the windo isn't there yet. so a !ShowFade during a fade-out does
+        nothing more: the windo is still on screen, and the fade ends hidden, as Rainmeter. */
+    fn fade_bang(&self, show: bool) {
+        self.hidden.set(!show);
+        if self.shown.get() == show {
+            return; // already shown, or already hidden
+        }
+        let alpha = self.alpha.get();
+        if show { self.fade(0, alpha) } else { self.fade(alpha, 0) }
+    }
+
     /*  Shows or hides the window, as Rainmeter's ShowWindow: shown or hidden (SW_HIDE).
         A window shown again is new to the window manager, so restore_shown puts it back
         where it was, with its states. no blur while hidden. */
@@ -883,13 +902,38 @@ impl SkinWindow {
         /*  OnVisibilityChange, but not while the skin loads (its visibility is still unknown).
             It runs once the bang that hid or showed the skin is finished, as RAinmeter's 
             tracker sees the change a moment later; so a [!Toggle] in it doesn't call itself. */
-        if self.tracked.get() {
+        if self.tracked.get() && !self.forced.get() {
+            self.visibility_changed();
+        }
+    }
+
+    /*  Runs OnVisibilityChange once the bang that hid or showd the skin is finished, as 
+        Rainmeter's tracker sees the change a moment later; so a [!Toggle] in it doesn't
+        call itself. */
+    fn visibility_changed(&self) {
             let me = self.me.clone();
             glib::idle_add_local_once(move || {
                 let Some(sw) = me.upgrade() else { return };
                 let action = sw.skin.borrow().on_visibility.clone();
                 sw.run_skin_action("Rainmeter", action, &Cell::new(false));
             });
+    }
+
+    /*  !ForceEnableVisibleMode, as Rainmeter's DisableOcclusionTracking: until the next
+        refresh the skin counts as visible, even while hidden: no skipped updates and 
+        [$SkinVisible]=1. A hidden skin catches up on its skipped updates and runs
+        OnVisibilityChande once, as when it shows. */
+    fn force_visible(&self) {
+        if self.forced.get() {
+            return; // already on
+        }
+        let was_hidden = !self.visible();
+        self.forced.set(true);
+        if was_hidden {
+            if self.skipped.get() > 0 {
+                self.update();
+            }
+            self.visibility_changed();
         }
     }
 
@@ -906,8 +950,9 @@ impl SkinWindow {
 
     /*  Fade the window from one alpha to another over FadeDuration ms, as RAinmeter's
         FadeWindow: a 10ms timer works the alpha out from the time gone by, so a late 
-        tick doesn't make the fate longer. a new fade replaces a running one. with
-        FadeDuration=0 the window jumps straight to 'to'. */
+        tick doesn't make the fate longer. a new fade replaces a running one. A fade
+        from 0 shows the window first (not while the skin is hidden), and a fadeto 0
+        ends by really hiding it. with FadeDuration=0 it jumps straight to 'to'. */
     fn fade(&self, from: u8, to: u8) {
         if let Some(old) = self.fade_timer.borrow_mut().take() {
             old.remove();
@@ -915,11 +960,17 @@ impl SkinWindow {
         self.update_fade_duration();
         let duration = f64::from(self.fade_duration.get());
         let (from, to) = (f64::from(from), f64::from(to));
+        if duration == 0.0  && to == 0.0 {
+            return self.set_shown(false); // hidden at once; the alpha stays as it was
+        }
+        // with no fade the window jumps to 'to', else it starts at from
+        self.set_alpha(if duration == 0.0 { to } else {from });
+        if from == 0.0 && !self.hidden.get() {
+            self.set_shown(true);
+        }
         if duration == 0.0 {
-            self.set_alpha(to);
             return;
         }
-        self.set_alpha(from);
         let start = Instant::now();
         let me = self.me.clone();
         let id = glib::timeout_add_local(Duration::from_millis(10), move || {
@@ -930,6 +981,11 @@ impl SkinWindow {
                 /*  Forget the ticket without remove(): returning Break ends the timer,
                     and removing a timer that has already ended maked GLib comlain */
                 sw.fade_timer.borrow_mut().take();
+                if to == 0.0 {
+                    sw.set_shown(false); // SW_HIDE, as Rainmeter at the end of a fade-out
+                } else {
+                    sw.set_alpha(to);
+                }
                 return glib::ControlFlow::Break;
             }
             sw.set_alpha(from + (to - from) * ms / duration);
@@ -1074,10 +1130,9 @@ impl SkinWindow {
         let (x, y) = pos.or(self.saved_position.get()).unwrap_or((0, 0));
         SkinInfo { x, y, w, h, z: self.z.get(), visible: self.visible() }
     }
-
     // Rainmeter's "not invisible": shown, or still loading (its visibility unknown)
     fn visible(&self) -> bool {
-        self.shown.get() || !self.tracked.get()
+        self.shown.get() || !self.tracked.get() || self.forced.get()
     }
 
     /*  Runs 'f' as this skin's work: [$Skin] variables describe this window, and
@@ -1149,7 +1204,8 @@ impl SkinWindow {
         Rainmeter's Deactivate. The manager's 'closing' list keeps the skin alive while
         it fades; the timer only holds a weak, so a skin quit() already closed is skipped. */
     fn fade_out_and_close(self: &Rc<Self>) {
-        self.fade(self.alpha.get(), 0);
+        self.update_fade_duration(); // as Rainmeter's Deactivate, even with no fade
+        self.fade_bang(false); // HideFade: a hidden skin closes without a fade
         if let Some(manager) = self.manager.upgrade() {
             manager.closing.borrow_mut().push(Rc::clone(self));
         }
@@ -1339,6 +1395,11 @@ impl SkinWindow {
         The timer restarts, since Update= may have changed. */ 
     fn refresh(&self) {
         self.flush_position();
+        /*  !ForceEnableVisibleMode end here, as Rainmeter tracks the window again at a
+            refresh; a hidden skin then counts as invisiblre again (OnVisibilityChange) */
+        if self.forced.replace(false) && !self.shown.get() {
+            self.visibility_changed();
+        }
         let (file, root, settings) = {
             let s = self.skin.borrow();
             (s.file.clone(), s.skins_root.clone(), s.settings_dir.clone())

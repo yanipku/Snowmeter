@@ -12,7 +12,7 @@ The full checklist, compared with Rainmeter for Windows, is in [ROADMAP.md](ROAD
 
 - Overall estimate: **15–20%**
 - Main app only (without the plugins that come with Rainmeter): **20–25%**
-- Roadmap checklist: 97 / 187 ≈ **52%**
+- Roadmap checklist: 98 / 187 ≈ **52%**
 - Translations: 0 / 39 = **0%**
 
 - Compatibility with each kind of desktop (the desktop-dependent items in the roadmap):
@@ -26,7 +26,7 @@ The full checklist, compared with Rainmeter for Windows, is in [ROADMAP.md](ROAD
 - [x] Measures: `CPU`, `PhysicalMemory`, `Time`, `Calc`
 - [x] Meters: `String`, `Bar`, `Image`, `Line`, `Histogram`
 - [x] Transparent, borderless window that can be dragged with the left button
-- [x] Mouse actions and the first bangs: `!ShowMeter`, `!HideMeter`, `!ToggleMeter`, `!SetVariable`, `!Update`, `!Redraw`, `!Refresh`, `!ActivateConfig`, `!DeactivateConfig`, `!ToggleConfig`, `!ZPos`, `!Draggable`, `!ClickThrough`, `!KeepOnScreen`, `!SnapEdges`, `!ShowBlur`, `!HideBlur`, `!ToggleBlur`, `!AddBlur`, `!RemoveBlur`, `!Show`, `!Hide`, `!Toggle` (bangs can also be aimed at other skins)
+- [x] Mouse actions and the first bangs: `!ShowMeter`, `!HideMeter`, `!ToggleMeter`, `!SetVariable`, `!Update`, `!Redraw`, `!Refresh`, `!ActivateConfig`, `!DeactivateConfig`, `!ToggleConfig`, `!ZPos`, `!Draggable`, `!ClickThrough`, `!KeepOnScreen`, `!SnapEdges`, `!ShowBlur`, `!HideBlur`, `!ToggleBlur`, `!AddBlur`, `!RemoveBlur`, `!Show`, `!Hide`, `!Toggle`, `!ShowFade`, `!HideFade`, `!ToggleFade` (+ `…Group` for all six), `!ForceEnableVisibleMode` (bangs can also be aimed at other skins)
 - [x] Several skins at once (give several on the command line); with no skin given, last time's skins are loaded
 - [x] Skin positions are remembered on X11, and on Wayland desktops with layer-shell (KDE, sway, labwc, …)
 
