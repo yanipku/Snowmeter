@@ -108,6 +108,7 @@ pub struct Skin {
     pub fixed_size: (i32, i32),                 // SkinWidth/SkinHeight (0 = follow the meter)
     pub drag_margins: [i32; 4],                 // DragMargins=Left,Top,Right,Bottom (all 0 = drag anywhere)
     pub background_margins: [i32; 4],           // BackgroundMArgins=Left,Top,Right,Bottom: space around the meters
+    pub size_check: bool,                       // a meter bang moved or hid a meter: fit the window at the next redraw
     pub mouse: MouseActions,                    // mouse actions of [Rainmeter], for clicks no meter takes
     pub mouse_over: bool,                       // the mouse is over the skin's window
     pub on_refresh: Option<String>,             // OnRefreshAction, OnUpdateAction and OnCloseAction of [Rainmeter] (none = not set)
@@ -170,6 +171,14 @@ impl Skin {
     // The meter called `name`, for bangs like !HideMeter. Names ignore case, as in Rainmeter.
     pub fn meter_mut(&mut self, name: &str) -> Option<&mut Meter> {
         self.meters.iter_mut().find(|m| m.name().eq_ignore_ascii_case(name))
+    }
+
+    /*  !ShowMeter, !HideMeter, !ToggleMeter or change a meter. the meters are 
+        placed again now, so an X=0r meter follows at once (Rainmeter works positions out
+        each time it needs them), and the window size is checked at the next redraw. */
+    pub fn meters_moved(&mut self) {
+        self.size_check = true;
+        meter::place_all(&mut self.meters, &self.measures);
     }
 
     /*  The Disabled/Paused state of the measure called `name`, for bangs like
@@ -706,6 +715,7 @@ pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path) -> Result<
         fixed_size,
         drag_margins,
         background_margins,
+        size_check: false,
         mouse,
         mouse_over: false,
         on_refresh,

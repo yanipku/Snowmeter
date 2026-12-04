@@ -119,6 +119,7 @@ fn arg_count(bang: &str) -> Option<usize> {
         "settransparency" | "fadeduration" => Some(1),
         "setvariable" | "move" => Some(2),
         "commandmeasure" | "commandmeasuregroup" => Some(2),
+        "movemeter" => Some(3),
         "setoption" => Some(3),
         "setoptiongroup" => Some(3),
         _ => None,
@@ -206,6 +207,9 @@ pub fn execute(skin: &mut Skin, cmd: &str) -> After {
                 if !by_group {
                     break; // a name picks one meter
                 }
+            }
+            if found {
+                skin.meters_moved(); // the meters after it move now; the window is fitted at the next redraw
             }
             // A group with no meter in it is fine, as in Rainmeter
             if !found && !by_group {
@@ -436,6 +440,22 @@ pub fn execute(skin: &mut Skin, cmd: &str) -> After {
             // ParseInt again: a number or a (formula), the fraction dropped; else 0
             let int = |a: &str| whole_number(a, 0, "", "");
             After::Window(WindowBang::Move(int(x), int(y)))
+        }
+        "movemeter" => {
+            let [x, y, meter_name, ..] = args.as_slice() else {
+                skin_log(Level::Error, &format!("!{name}: needs X, Y and the name of the meter"));
+                return After::Nothing;
+            };
+            // X and Y as !Move reads them: a number or a (formula), else 0
+            let int = |a: &str| whole_number(a, 0, "", "");
+            match skin.meter_mut(meter_name) {
+                Some(meter) => {
+                    meter.move_to(int(x), int(y));
+                    skin.meters_moved();
+                }
+                None => skin_log(Level::Error, &format!("!{name}: [{meter_name}] not found")),
+            }
+            After::Nothing // like Rainmeter: seen at the next update or !Redraw
         }
         "show" => After::Window(WindowBang::Show),
         "hide" => After::Window(WindowBang::Hide),

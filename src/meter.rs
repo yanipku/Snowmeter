@@ -364,6 +364,15 @@ enum Pos {
     Rel { offset: f64, far: bool },
 }
 
+impl Pos {
+    // The number as written, without r/R: what Rainmeter compares to see whether a meter moved
+    fn offset(self) -> f64 {
+        match self {
+            Pos::Abs(v) | Pos::Rel { offset: v, .. } => v,
+        }
+    }
+}
+
 fn parse_pos(text: &str) -> Result<Pos, String> {
     let t = text.trim();
     let (number, relative) = match t.chars().last() {
@@ -920,6 +929,21 @@ impl Meter {
         }
     }
 
+    /*  !MoveMeter X Y: puts the meter at (x, y) as plain numbers, so an r/R position no
+        longer follows the previous meter. X and Y also go into its options, so DynamicVariables
+        or !SetOption keep them (Rainmeter's Meter::SetX/SetY). */
+    pub fn move_to(&mut self, x: i32, y: i32) {
+        self.x_pos = Pos::Abs(x as f64);
+        self.y_pos = Pos::Abs(y as f64);
+        self.x = x as f64; // where it's drawn now, so a !Redraw shows it at once
+        self.y = y as f64;
+        if let Some(src) = self.source.as_mut() {
+            let options = &mut Rc::make_mut(src).options;
+            options.insert("x".to_string(), x.to_string());
+            options.insert("y".to_string(), y.to_string());
+        }
+    }
+
     /*  !SetVariable: the new value goes into the meter's own copy of the variables. A meter
         with DynamicVariables=1 sees it at its next update; others only when something
         rebuilds them (!SetOption), as in Rainmeter. `name` must already be lowercase,
@@ -1065,12 +1089,13 @@ impl Meter {
         x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h
     }
 
-    /*  Bottom-right corner of this meter, used to size the window.
-        Hidden meters still count, because they may be shown later. */
+    /*  Bottom-right corner of this meter, used to size the window. As  in Rainmeter, a
+        hidden meter has no size, only its top-left corner counts (for aligned text,
+        where the text would start: Rainmeter's MeterStringBase::GetX). */
     pub fn bounds(&self, measures: &[Box<dyn Measure>]) -> (f64, f64) {
         let (w, h) = self.outer_size(measures);
         let (x, y) = self.origin(w, h);
-        (x + w, y + h)
+        if self.hidden { (x, y) } else { (x + w, y + h) }
     }
 
     pub fn draw(&self, cr: &cairo::Context, measures: &[Box<dyn Measure>]) {
@@ -1281,6 +1306,14 @@ impl Layout {
     }
 }
 
+// Places every meter again from its X and Y, without updating it (after !MoveMeter and co)
+pub fn place_all(meters: &mut [Meter], measures: &[Box<dyn Measure>]) {
+    let mut layout = Layout::seeded(meters, measures);
+    for m in meters.iter_mut() {
+        layout.place(m, measures);
+    }
+}
+
 #[cfg(test)] // the app runs its own loop (manager.rs update), so only tests use this
 pub fn update_all(meters: &mut [Meter], measures: &[Box<dyn Measure>], values: &Values) {
     let mut layout = Layout::seeded(meters, measures);
@@ -1289,18 +1322,23 @@ pub fn update_all(meters: &mut [Meter], measures: &[Box<dyn Measure>], values: &
     }
 }
 
-/*  Updates one meter and places it, and returns its OnUpdateAction (copied, so the caller can
-    let go of the skin first). As in Rainmeter, a hidden meter still runs it. */
+/*  Updates one meter and places it. Returns its OnUpdateAction (copied, so the caller can
+    let go of the skin first; As in Rainmeter, a hidden meter still runs it), and whether
+    reading its options again changed X, Y or Hidden (then the window size is checked). */
 pub fn update_one(
     m: &mut Meter,
     measures: &[Box<dyn Measure>],
     values: &Values,
     layout: &mut Layout,
-) -> Option<String> {
+) -> (Option<String>, bool) {
+    // Rainmeter compares the numbers only, not whether they are r/R (Meter::readOptions)
+    let spot = |m: &Meter| (m.x_pos.offset(), m.y_pos.offset(), m.hidden);
+    let before = spot(m);
     m.update(measures, values, layout.geometry());
+    let moved = spot(m);
     layout.place(m, measures);
     let action = m.on_update.trim();
-    (!action.is_empty()).then(|| action.to_string())
+    ((!action.is_empty()).then(|| action.to_string()), moved)
 }
 
 /*  The action a mouse event at (x, y) runs, as in Rainmeter's Skin::DoAction. Meters are
@@ -1732,6 +1770,9 @@ mod tests {
         let c = layout.geometry().get("center").unwrap();
         assert_eq!((c.x, c.y), (5.0, 93.0)); // 100 - 190/2, 100 - 14/2
         assert_eq!(center.bounds(&measures), (195.0, 107.0));
+        // Hidden: no siize, but a right-aligned text still starts left of itx X
+        right.set_hidden(true);
+        assert_eq!(right.bounds(&measures), (10.0, 40.0));
     }
 
     #[test]

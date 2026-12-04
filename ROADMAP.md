@@ -24,26 +24,26 @@ At startup Snowmeter picks Wayland with layer-shell first, then X11 through XWay
   - GNOME (Wayland): 4 / 9 ≈ **44%**
 
 ## Next up
-1. [ ] Wayland drag (layer-shell) runs ahead and jumps back when the compositor is slow (seen on KDE with the Blur effect on): count each mouse move from the position GTK has really sent (frame clock "after-paint"), not from the one just asked for. Also: KDE blur remembers "no blur manager" until a restart, so turning KWin's Blur effect on while Snowmeter runs does nothing (don't keep the "none" answer; ~5–10 min) (task, ~50–70 min, added 2026-11-28)
+1. [ ] Wayland drag runs ahead and jumps back when the compositor is slow; KDE blur needs a restart after turning the Blur effect on (task, ~50–70 min, added 2026-11-28)
 2. [ ] `!SetWindowPosition` / `!SetAnchor` (~45–60 min, added 2026-11-25)
-3. [ ] `!MoveMeter` (~20–30 min, added 2026-11-25)
-4. [ ] `!EnableMouseAction` / `!DisableMouseAction` / `!ToggleMouseAction` / `!ClearMouseAction` (+ `…Group`, `…SkinGroup`) (~1–1.5 h, added 2026-11-25)
-5. [ ] `!EditSkin`, the `!Skin:` form, `!LsBoxHook` (~45–60 min, added 2026-11-25)
-6. [ ] `!Quit` / `!RefreshApp` / `!Restart` (~30–45 min, added 2026-11-25)
-7. [ ] Skin setting `OnHover` (`HideOnMouseOver`): hide or fade when the mouse is over the skin
-8. [ ] Keep the anchor in place when `DynamicWindowSize` resizes the skin
-9. [ ] Skin setting `LoadOrder`
+3. [ ] `!EnableMouseAction` / `!DisableMouseAction` / `!ToggleMouseAction` / `!ClearMouseAction` (+ `…Group`, `…SkinGroup`) (~1.5–2 h, added 2026-11-25)
+4. [ ] `!EditSkin`, the `!Skin:` form, `!LsBoxHook` (~45–60 min, added 2026-11-25)
+5. [ ] Skins that fail to load: message box + deactivate, as Rainmeter (~1.5–2.5 h, added 2026-11-16)
+6. [ ] `!Quit` / `!RefreshApp` / `!Restart` (~1–1.5 h, added 2026-11-25)
+7. [ ] Skin setting `OnHover` (`HideOnMouseOver`): hide or fade when the mouse is over the skin (~1.75–2.5 h)
+8. [ ] Keep the anchor in place when `DynamicWindowSize` resizes the skin (~45–75 min)
+9. [ ] Skin setting `LoadOrder` (~30–45 min)
 10. [ ] KDE Wayland: monitor 1 (the primary) = KDE's priority 1, read through KDE's `kde-output-order-v1` protocol; now it's GTK's first monitor (task, ~1–1.5 h, added 2026-11-28)
-11. [ ] Skin setting `AutoSelectScreen`
-12. [ ] `!AutoSelectScreen` / `!AutoSelectScreenGroup` (~20–30 min, added 2026-11-25)
-13. [ ] First load: `[$SkinX]`/`[$SkinY]` see the skin's default position (`skin::load` reads the `Default…` keys and gets the position from the manager before the meters, as Rainmeter) (task, ~30–45 min, added 2026-11-24)
-14. [ ] Always on top / on the desktop / normal (Wayland needs compositor support)
-15. [ ] Skins that fail to load: message box + deactivate, as Rainmeter (added 2026-11-16)
-16. [ ] Startup checks: message box for no skins / settings file not writable
-17. [ ] Only one Snowmeter running (a second start hands its skins or bangs to the running copy)
-18. [ ] Quiet start on GNOME: skip the layer-shell check there, so gtk4-layer-shell doesn't print "your Wayland compositor does not support the Layer Shell protocol" before we fall back to X11 (task, added 2026-11-19)
-19. [ ] GNOME with Ubuntu's desktop icons (DING): `AlwaysOnTop` -1/-2 act as 0 when its window is found, so skins stay clickable (task, ~45–60 min, added 2026-11-19)
-20. [ ] X11 and GNOME: our own drag (move the window ourselves, so `KeepOnScreen`/`SnapEdges` work during the drag and Ctrl/Shift turns snapping off) (task, ~1.5–2 h)
+11. [ ] Skin setting `AutoSelectScreen` + the Settings ▸ Display monitor submenu (~1–1.5 h)
+12. [ ] `!AutoSelectScreen` / `!AutoSelectScreenGroup` (~15–20 min, added 2026-11-25)
+13. [ ] First load: `[$SkinX]`/`[$SkinY]` see the skin's default position (task, ~30–45 min, added 2026-11-24)
+14. [ ] Always on top / on the desktop / normal (Wayland needs compositor support) (~10–15 min)
+15. [ ] Startup checks: message box for no skins / settings file not writable (~45–60 min)
+16. [ ] Only one Snowmeter running (~1.5–2.5 h)
+17. [ ] Quiet start on GNOME: skip the layer-shell check there (task, ~15 min, added 2026-11-19)
+18. [ ] GNOME with Ubuntu's desktop icons (DING): `AlwaysOnTop` -1/-2 act as 0 when its window is found, so skins stay clickable (task, ~45–60 min, added 2026-11-19)
+19. [ ] X11 and GNOME: our own drag (task, ~1.5–2 h)
+20. [ ] Choose Snowmeter's license (task, ~15–30 min)
 ---
 
 ## Skin files and variables
@@ -181,8 +181,8 @@ A normal GTK4 window (with a title bar) for running Snowmeter without the termin
 - [x] Bangs: `!SetVariable` (formula values; `[#Var]` in actions is read at click time)
 - [x] Bangs: `!WriteKeyValue` (Section Key Value [File], as Rainmeter: the file must already exist and be inside the skins or settings folder, `../` is refused, a read-only file gives a warning, `(formula)` values are worked out, 
         the file keeps its encoding, the skin isn't reloaded. Differences: symlinks are followed before the folder check; line breaks in a name or value are refused; new lines use the file's own line endings; a new key goes after any comment right under the section's last key, but before comments that follow a blank line (Rainmeter puts it after all of them))
-- [x] Bangs: `!ShowMeter`, `!HideMeter`, `!ToggleMeter` (take effect at the next update, as in Rainmeter)
-- [ ] Bangs: `!MoveMeter X Y Meter` (added 2026-11-25)
+- [x] Bangs: `!ShowMeter`, `!HideMeter`, `!ToggleMeter` (seen at the next update or `!Redraw`, as in Rainmeter)
+- [x] Bangs: `!MoveMeter X Y Meter` (added 2026-11-25; X and Y as plain numbers, so an `r`/`R` position stops following. As in Rainmeter, `!MoveMeter`, `!ShowMeter`, `!HideMeter`, `!ToggleMeter`, `!UpdateMeter` and a meter whose X, Y or Hidden changed when read again make the window fit the meters once at the next redraw, even without `DynamicWindowSize`; meters after it with `r`/`R` follow at once; a hidden meter has no size)
 - [x] Bangs: `!ShowMeterGroup`, `!HideMeterGroup`, `!ToggleMeterGroup` (also `!ShowMeter Group=Name` and the like; a toggle flips each meter on its own; a group with no meters in it is silent, as in Rainmeter)
 - [x] Bangs: `!SetOption` on meters and measures (read again at the next update, as in Rainmeter; a measure keeps its state, such as the Calc counter). On `[Rainmeter]`, only the `Context…` options (the right-click menu's custom items)
 - [x] Bangs: `!SetOptionGroup` (every meter, then every measure, in the group; also `!SetOption Group=Name …`; an empty value removes the option, even the one written in the file, as in Rainmeter)
@@ -228,7 +228,7 @@ A normal GTK4 window (with a title bar) for running Snowmeter without the termin
 ## Measures
 - [x] `CPU`: total usage
 - [ ] `CPU`: `Processor=N`
-- [x] `PhysicalMemory`
+- [ ] `PhysicalMemory` 🟡 works, but not as Rainmeter: its value is a percentage and its text is "used / total MiB". Rainmeter (`MeasurePhysicalMemory.cpp`): value = bytes used, MaxValue = total bytes, `Total=1` gives the total, and no text of its own, so `Percentual`/`AutoScale` format the number. Until then illustro System shows `1939 / 7932 MiB%` for RAM. Do before or with `Percentual` (task, ~30–45 min, added 2026-12-02)
 - [ ] `Memory`
 - [ ] `SwapMemory` (reverted earlier)
 - [x] `Time`: `Format`, `TimeZone` 🟡

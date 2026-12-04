@@ -1364,7 +1364,8 @@ impl SkinWindow {
                 }
                 found = true;
                 // Dynamic options read again, graph history, then the meter is place
-                let action = meter::update_one(m, &s.measures, values, &mut layout);
+                let (action, moved) = meter::update_one(m, &s.measures, values, &mut layout);
+                s.size_check |= moved; // X, Y or Hidden changed: the window size is checked at the next redraw
                 Some(Some((m.name().to_string(), action)))
             });
             let Some(step) = step else { break };
@@ -1376,12 +1377,14 @@ impl SkinWindow {
         found
     }
 
-    /*  DynamicWindowSize=1: the window follows the meters. Used after an update and by !Redraw,
-        since Rainmeter's redraw resize the window when !UpdateMeter changed a meter. */
+    /*  Fit the window to the meters, as RAainmeter's redraw does: always with DynamicWindowSize=1,
+        else once after a meter bang (!ShowMeter, !HideMeter, !ToggleMeter...) asked for it
+        with size_check. Used after an update and by !Redraw. */
     fn fit_window(&self) {
         let new_size = self.as_skin(|| {
-            let s = self.skin.borrow();
-            s.dynamic_window.then(|| skin::window_size(&s.meters, &s.measures, s.fixed_size, s.background.as_ref(), s.background_margins))
+            let mut s = self.skin.borrow_mut();
+            let check = std::mem::take(&mut s.size_check); // read and cleared: only once
+            (s.dynamic_window || check).then(|| skin::window_size(&s.meters, &s.measures, s.fixed_size, s.background.as_ref(), s.background_margins))
         });
         // Resize outside the borrow, so nothig can ask to draw while the skin is locked
         if let Some((w, h)) = new_size {
@@ -1896,7 +1899,10 @@ fn show_menu(&self, x: f64, y: f64) {
             }
             After::UpdateMeter(pick) => {
                 let values = crate::measure::current_values(&self.skin.borrow().measures);
-                if !self.update_meters(&values, &pick) && let Pick::Name(name) = &pick {
+                let found = self.update_meters(&values, &pick);
+                // As in Rainmeter, a meter it updated has the window size checked at the next redraw
+                self.skin.borrow_mut().size_check |= found;
+                if !found && let Pick::Name(name) = &pick {
                     self.log(Level::Error, &format!("!UpdateMeter: [{name}] not found"));
                 }
             }
