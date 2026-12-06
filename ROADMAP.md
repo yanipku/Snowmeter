@@ -15,35 +15,35 @@ At startup Snowmeter picks Wayland with layer-shell first, then X11 through XWay
 
 - Overall estimate: **15–20%**
 - Main app only (without the plugins that come with Rainmeter): **20–25%**
-- Roadmap checklist: 98 / 187 ≈ **52%**
+- Roadmap checklist: 98 / 188 ≈ **52%**
 - Translations: 0 / 39 = **0%** (the Language Support list; not part of the checklist)
 
 - Compatibility with each kind of desktop (only the desktop boxes count):
-  - X11: 5 / 10 = **50%**
+  - X11: 6 / 10 = **60%**
   - Wayland (layer-shell): 7 / 10 = **70%**
   - GNOME (Wayland): 4 / 9 ≈ **44%**
 
 ## Next up
-1. [ ] Wayland drag runs ahead and jumps back when the compositor is slow; KDE blur needs a restart after turning the Blur effect on (task, ~50–70 min, added 2026-11-28)
-2. [ ] `!SetWindowPosition` / `!SetAnchor` (~45–60 min, added 2026-11-25)
-3. [ ] `!EnableMouseAction` / `!DisableMouseAction` / `!ToggleMouseAction` / `!ClearMouseAction` (+ `…Group`, `…SkinGroup`) (~1.5–2 h, added 2026-11-25)
-4. [ ] `!EditSkin`, the `!Skin:` form, `!LsBoxHook` (~45–60 min, added 2026-11-25)
-5. [ ] Skins that fail to load: message box + deactivate, as Rainmeter (~1.5–2.5 h, added 2026-11-16)
-6. [ ] `!Quit` / `!RefreshApp` / `!Restart` (~1–1.5 h, added 2026-11-25)
-7. [ ] Skin setting `OnHover` (`HideOnMouseOver`): hide or fade when the mouse is over the skin (~1.75–2.5 h)
-8. [ ] Keep the anchor in place when `DynamicWindowSize` resizes the skin (~45–75 min)
-9. [ ] Skin setting `LoadOrder` (~30–45 min)
-10. [ ] KDE Wayland: monitor 1 (the primary) = KDE's priority 1, read through KDE's `kde-output-order-v1` protocol; now it's GTK's first monitor (task, ~1–1.5 h, added 2026-11-28)
-11. [ ] Skin setting `AutoSelectScreen` + the Settings ▸ Display monitor submenu (~1–1.5 h)
-12. [ ] `!AutoSelectScreen` / `!AutoSelectScreenGroup` (~15–20 min, added 2026-11-25)
-13. [ ] First load: `[$SkinX]`/`[$SkinY]` see the skin's default position (task, ~30–45 min, added 2026-11-24)
-14. [ ] Always on top / on the desktop / normal (Wayland needs compositor support) (~10–15 min)
-15. [ ] Startup checks: message box for no skins / settings file not writable (~45–60 min)
-16. [ ] Only one Snowmeter running (~1.5–2.5 h)
-17. [ ] Quiet start on GNOME: skip the layer-shell check there (task, ~15 min, added 2026-11-19)
-18. [ ] GNOME with Ubuntu's desktop icons (DING): `AlwaysOnTop` -1/-2 act as 0 when its window is found, so skins stay clickable (task, ~45–60 min, added 2026-11-19)
-19. [ ] X11 and GNOME: our own drag (task, ~1.5–2 h)
-20. [ ] Choose Snowmeter's license (task, ~15–30 min)
+1. [ ] `!SetWindowPosition` / `!SetAnchor` (~45–60 min, added 2026-11-25)
+2. [ ] `!EnableMouseAction` / `!DisableMouseAction` / `!ToggleMouseAction` / `!ClearMouseAction` (+ `…Group`, `…SkinGroup`) (~1.5–2 h, added 2026-11-25)
+3. [ ] `!EditSkin`, the `!Skin:` form, `!LsBoxHook` (~45–60 min, added 2026-11-25)
+4. [ ] Skins that fail to load: message box + deactivate, as Rainmeter (~1.5–2.5 h, added 2026-11-16)
+5. [ ] `!Quit` / `!RefreshApp` / `!Restart` (~1–1.5 h, added 2026-11-25)
+6. [ ] Skin setting `OnHover` (`HideOnMouseOver`): hide or fade when the mouse is over the skin (~1.75–2.5 h)
+7. [ ] Keep the anchor in place when `DynamicWindowSize` resizes the skin (~45–75 min)
+8. [ ] Skin setting `LoadOrder` (~30–45 min)
+9. [ ] KDE Wayland: monitor 1 (the primary) = KDE's priority 1, read through KDE's `kde-output-order-v1` protocol; now it's GTK's first monitor (task, ~1–1.5 h, added 2026-11-28)
+10. [ ] Skin setting `AutoSelectScreen` + the Settings ▸ Display monitor submenu (~1–1.5 h)
+11. [ ] `!AutoSelectScreen` / `!AutoSelectScreenGroup` (~15–20 min, added 2026-11-25)
+12. [ ] First load: `[$SkinX]`/`[$SkinY]` see the skin's default position (task, ~30–45 min, added 2026-11-24)
+13. [ ] Always on top / on the desktop / normal (Wayland needs compositor support) (~10–15 min)
+14. [ ] Startup checks: message box for no skins / settings file not writable (~45–60 min)
+15. [ ] Only one Snowmeter running (~1.5–2.5 h)
+16. [ ] Quiet start on GNOME: skip the layer-shell check there (task, ~15 min, added 2026-11-19)
+17. [ ] GNOME with Ubuntu's desktop icons (DING): `AlwaysOnTop` -1/-2 act as 0 when its window is found, so skins stay clickable (task, ~45–60 min, added 2026-11-19)
+18. [ ] Choose Snowmeter's license (task, ~15–30 min)
+19. [ ] `IfAbove` / `IfBelow` / `IfEqual` actions (~1–1.5 h)
+20. [ ] `$MouseX$` / `$MouseY$` in mouse actions (~45–60 min, added 2026-12-05)
 ---
 
 ## Skin files and variables
@@ -52,7 +52,7 @@ At startup Snowmeter picks Wayland with layer-shell first, then X11 through XWay
 - [x] `[Variables]`, including variables inside variables
 - [x] Nested variables `[#Var]` (in `[Variables]`, meter and measure options, and mouse actions)
 - [x] Built-in variables: `#@#`, `#CURRENTPATH#`, `#ROOTCONFIGPATH#`, `#SKINSPATH#`, `#CURRENTFILE#`, `#CURRENTSECTION#`
-- [x] More built-in variables: `#CURRENTCONFIG#`, `#SCREENAREAWIDTH#`/`HEIGHT#`, `#WORKAREA…#`, `#PROGRAMPATH#`, `#SETTINGSPATH#` (🟡 work area = whole screen for now; monitor numbers follow GTK, not Windows; positions count from the primary monitor, as on Windows; a primary that is not the leftmost works on X11/GNOME (tested 2026-11-28 on the Pi 5, two monitors, primary on the right). On Wayland the primary is GTK's first monitor, which on KDE isn't the one set as priority 1 (fix: Next up 10, KDE's `kde-output-order-v1`); wlroots desktops such as labwc have no primary at all)
+- [x] More built-in variables: `#CURRENTCONFIG#`, `#SCREENAREAWIDTH#`/`HEIGHT#`, `#WORKAREA…#`, `#PROGRAMPATH#`, `#SETTINGSPATH#` (🟡 work area = whole screen for now; monitor numbers follow GTK, not Windows; positions count from the primary monitor, as on Windows; a primary that is not the leftmost works on X11/GNOME (tested 2026-11-28 on the Pi 5, two monitors, primary on the right). On Wayland the primary is GTK's first monitor, which on KDE isn't the one set as priority 1 (fix: Next up 9, KDE's `kde-output-order-v1`); wlroots desktops such as labwc have no primary at all)
 - [x] `MeterStyle` (chained and multiple styles)
 - [x] Faster style lookup with a HashMap
 - [x] Section variables: `[Measure]`, `[Measure:MaxValue]`, `[Meter:X/Y/W/H/XW/YH]`
@@ -67,16 +67,16 @@ At startup Snowmeter picks Wayland with layer-shell first, then X11 through XWay
 - [x] GTK4 window that redraws on the `Update` timer
 - [x] Transparent window with no border (needs a compositor on X11)
 - [x] Drag the skin around
-  - [x] X11: the window manager moves it (`begin_move`)
+  - [x] X11: we move it, with each mouse motion (the pointer's screen position from `XQueryPointer`), as Rainmeter corrects each step of a Windows drag (tested in Xephyr + openbox and on Kali Xfce, Pi 5)
   - [x] Wayland (layer-shell): we move it, by changing its margins
-  - [x] GNOME: through XWayland, as X11 (tested on Ubuntu 25.04, Raspberry Pi 5)
+  - [x] GNOME: through XWayland; the window manager (Mutter) moves it (`begin_move`): our own moves keep Mutter so busy that the drag stutters (tested on Ubuntu 25.04, Raspberry Pi 5)
 - [x] Remember each skin's position (Rainmeter.ini): `Active=` (no skin on the command line = last time's skins); `WindowX`/`WindowY` with Rainmeter's `%`/`R`/`B`/`@N` forms, saved in the same form (500 ms after a move,  and on close/refresh), and `AnchorX`/`AnchorY`, all four also as a `(formula)` before the modifiers, such as `(1920/4)R` (worked out once when read, as Rainmeter's `ParseFormulaWithModifiers`; a broken one logs `Formula:` and reads as 0). As in Rainmeter, `!Refresh` reads the skin's section again and applies it (position with the new size, `AlwaysOnTop` if changed, `Draggable`, `ClickThrough`, `KeepOnScreen`, `SnapEdges`, `SavePosition`). The other skin settings are the items below
   - [x] X11: read and set through Xlib (`x11.rs`)
-  - [x] Wayland (layer-shell): monitor + margins (`wayland.rs`). A layer window can only change monitor by being hidden and shown again, so a drag keeps the skin on its monitor (it can show past the edge) and moves it onto the other one when you let go, where it blinks once (tested on KDE Plasma 6.3, Pi 5, two monitors)
+  - [x] Wayland (layer-shell): monitor + margins (`wayland.rs`). A layer window can only change monitor by being hidden and shown again, so a drag keeps the skin on its monitor (it can show past the edge) and moves it onto the other one when you let go, where it blinks once (tested on KDE Plasma 6.3, Pi 5, two monitors). The drag follows the mouse even when the compositor is slow (KDE with its Blur effect on): each move counts from where the compositor really has the window, not from the last move we asked for
   - [x] GNOME: through XWayland, as X11. GNOME's window manager (Mutter) places a new window itself once it takes it over, after our first move, so the saved position is set again at that point (`when_managed`). Tested on Ubuntu 25.04 (Raspberry Pi 5), also with two monitors and the primary on the right. Long-term plan in Notes and ideas at the end
 - [x] Skin setting `SavePosition` (0 = moves aren't saved: a drag or `!Move` still moves the skin, but `WindowX`/`WindowY` keep the old place; not written in when missing, as Rainmeter). Right-click ▸ Settings ▸ Save position switches it, writes `SavePosition=`, and turning it on saves where the skin is now. `!Refresh` sends an unsaved skin back to its saved place, as Rainmeter
 - [ ] Bangs: `!SetWindowPosition X Y [AnchorX AnchorY] [Config]` and `!SetAnchor X Y [Config]` (the same forms as `WindowX`/`AnchorX`: %, R/B, `@N`, formulas; saved unless `SavePosition=0`; added 2026-11-25)
-- [x] The skin's own defaults: `[Rainmeter]` `DefaultWindowX`/`Y`, `DefaultAnchorX`/`Y`, `DefaultAlwaysOnTop`, `DefaultOnHover` (or the old `DefaultHideOnMouseOver`), `DefaultDraggable`, `DefaultSnapEdges`, `DefaultClickThrough`, `DefaultKeepOnScreen`, `DefaultSavePosition`, `DefaultStartHidden`, `DefaultAutoSelectScreen`, `DefaultAlphaValue` (0–255), `DefaultFadeDuration` (0 or more). As in Rainmeter, they are used only when a config is loaded for the first time (its section in the settings file is missing or empty): the ones that are set are written into the section, below `Active=`, as plain keys (positions as written, formulas and all; numbers with Rainmeter's `ReadInt`; bools as 1/0), then the skin reads its settings as usual. Refresh, a variant switch or a restart never apply them again. All 15 are written, even those not used yet (`OnHover`, `AutoSelectScreen`, …). Difference: on that very first load, options read once at load that use `[$SkinX]`/`[$SkinY]` see 0,0 instead of the default position (we work the position out before reading the skin); from the first update on, and on every later load, it's right (fix: Next up 13)
+- [x] The skin's own defaults: `[Rainmeter]` `DefaultWindowX`/`Y`, `DefaultAnchorX`/`Y`, `DefaultAlwaysOnTop`, `DefaultOnHover` (or the old `DefaultHideOnMouseOver`), `DefaultDraggable`, `DefaultSnapEdges`, `DefaultClickThrough`, `DefaultKeepOnScreen`, `DefaultSavePosition`, `DefaultStartHidden`, `DefaultAutoSelectScreen`, `DefaultAlphaValue` (0–255), `DefaultFadeDuration` (0 or more). As in Rainmeter, they are used only when a config is loaded for the first time (its section in the settings file is missing or empty): the ones that are set are written into the section, below `Active=`, as plain keys (positions as written, formulas and all; numbers with Rainmeter's `ReadInt`; bools as 1/0), then the skin reads its settings as usual. Refresh, a variant switch or a restart never apply them again. All 15 are written, even those not used yet (`OnHover`, `AutoSelectScreen`, …). Difference: on that very first load, options read once at load that use `[$SkinX]`/`[$SkinY]` see 0,0 instead of the default position (we work the position out before reading the skin); from the first update on, and on every later load, it's right (fix: Next up 12)
 - [x] Skin setting `AlphaValue` (the whole skin's transparency, 0–255, default 255; a number or a `(formula)`, clamped as Rainmeter's `ReadInt` + min/max; read at load and again on `!Refresh`; as in Rainmeter it isn't added to the settings file when a skin loads, only a `DefaultAlphaValue` writes it. Uses GTK's window opacity, so it needs a compositor, like the transparent background.. Right-click ▸ Settings ▸ Transparency and `!SetTransparency`: see the bangs line below)
 - [x] Skin setting `FadeDuration` (ms, default 250, below 0 = 0; read at load and on `!Refresh`). As in Rainmeter's `FadeWindow`: a skin fades in from invisible to `AlphaValue` when it loads, and fades out when it's unloaded (also the old skin on a variant switch), closing `FadeDuration + 50` ms later, so `OnCloseAction` runs after the fade; a 10 ms timer works the alpha out from the time gone by; quitting the program and `!Refresh` don't fade. Quitting closes the skins still fading out first, running their `OnCloseAction`, as Rainmeter's `Finalize`. `!FadeDuration`: see the bangs line below. Unloading is Rainmeter's `HideFade`: a skin that is already hidden closes without a fade. `!ShowFade`/`!HideFade`: see the bangs line below
 - [x] Bangs: `!SetTransparency` (read as Rainmeter's `ParseInt`: a `(formula)`, else the number at the start; empty or a broken formula = 255; clamped 0–255; changes the alpha straight away, isn't saved, so `!Refresh` brings back `AlphaValue=`) and `!FadeDuration` (default 0, below 0 = 0; waits, as Rainmeter's `m_NewFadeDuration`, until the next fade or unload, and is saved then; survives `!Refresh`, not written when quitting), their `…Group` versions, and the right-click Settings ▸ Transparency submenu (`0%` … `90%`, `~100%` = alpha 1, Rainmeter's values and radio dot; saves `AlphaValue=`)
@@ -128,9 +128,9 @@ At startup Snowmeter picks Wayland with layer-shell first, then X11 through XWay
     - [x] Wayland (layer-shell)
     - [x] GNOME: through XWayland (tested on Ubuntu 25.04)
   - `KeepOnScreen`, `SnapEdges` (10 px, other skins then screen edges)
-    - [ ] X11 🟡 applied when the skin stops moving, so it jumps into place; Ctrl/Shift can't turn snapping off. To fix: do the drag ourselves (move the window with each mouse motion, as on Wayland) instead of handing it to the window manager with `begin_move`, so snapping and keeping on screen happen during the drag and Ctrl/Shift can turn snapping off. Fixes GNOME too (added 2026-11-19)
+    - [x] X11: during the drag; Ctrl/Shift turns snapping off (tested in Xephyr + openbox and on Kali Xfce, Pi 5). A move made by the window manager (Alt+drag, …) or `!Move` gets them once it stops
     - [x] Wayland (layer-shell): during the drag; Ctrl/Shift turns snapping off
-    - [ ] GNOME: through XWayland 🟡 as X11: applied when the skin stops moving, so it jumps into place; Ctrl/Shift can't turn snapping off (tested on Ubuntu 25.04)
+    - [ ] GNOME: through XWayland 🟡 Mutter does the drag (see above), so they apply when the skin stops moving and it jumps into place; Ctrl/Shift held as you let go turns snapping off (tested on Ubuntu 25.04, Pi 5). Real fix: our own GNOME Shell extension (Notes and ideas)
 
 ## Manage window
 A normal GTK4 window (with a title bar) for running Snowmeter without the terminal, like Rainmeter's Manage dialog.
@@ -166,7 +166,7 @@ A normal GTK4 window (with a title bar) for running Snowmeter without the termin
 - [x] `AccurateText` (0, the default, adds GDI+'s spacing like Rainmeter: size/6 each side, size/72 per character, size/8 below; the per-character spacing is only measured, not drawn, until meter `AntiAlias` exists)
 - [x] `Blur` / `BlurRegion` (`BlurRegion2`, … up to the first empty one; shapes 1 = rectangle, 2 = rounded rectangle, 3 = ellipse, each number a formula; bangs `!ShowBlur`, `!HideBlur`, `!ToggleBlur`, `!AddBlur`, `!RemoveBlur`, with Rainmeter's quirks: with no `BlurRegion`, Add/Remove do nothing, and `!ShowBlur` on a `Blur=0` skin blurs the whole window. Differences: a rounded rectangle with no `r` is drawn as a rectangle, with a warning (Rainmeter blurs nothing); ignored shapes get a warning; round corners may differ by a pixel. On Windows 8 and later the same call makes the area see-through but no longer blurs it, so on KDE skins look as they did on Windows 7)
   - [x] X11: KWin's `_KDE_NET_WM_BLUR_BEHIND_REGION` property (`x11.rs`). Other window managers ignore it. Tested on KDE Plasma 6.3 (Raspberry Pi 5)
-  - [x] Wayland (layer-shell): KDE's blur protocol, `org_kde_kwin_blur_manager` (`wayland.rs`). sway, Hyprland, labwc, … have none, so nothing happens. Tested on KDE Plasma 6.3 (Raspberry Pi 5)
+  - [x] Wayland (layer-shell): KDE's blur protocol, `org_kde_kwin_blur_manager` (`wayland.rs`). sway, Hyprland, labwc, … have none, so nothing happens. Tested on KDE Plasma 6.3 (Raspberry Pi 5). KWin offers it only while its Blur effect is on: if the effect was off when a skin loaded, the blur shows at that skin's next refresh once it's on; after that, switching the effect shows and hides it right away
   - ❌ GNOME: no way for a program to ask for blur, on Wayland or through XWayland. The "Blur my Shell" extension (install it with Extension Manager: on Ubuntu 25.04 the apt package `gnome-shell-extension-blur-my-shell` doesn't work) is only a stopgap: tested 2026-11-23 on Ubuntu 25.04 (Pi 5), it blurs the whole skin window while it isn't focused and stops when it gets the focus, whatever `Blur`/`BlurRegion` say (even `Blur=0`). Our own extension later (Notes and ideas, GNOME)
 
 ## Interaction
@@ -175,6 +175,7 @@ A normal GTK4 window (with a title bar) for running Snowmeter without the termin
         counts as the skin, with no transparent-pixel test; a `ClickThrough` skin gets no hover; Button meter focus waits for the Button meter)
 - [x] Scroll actions (`MouseScrollUpAction`, `MouseScrollDownAction`, `MouseScrollLeftAction`, `MouseScrollRightAction`; one action per wheel step, chosen like a click: top meter under the mouse, else `[Rainmeter]`; touchpad 
         moves are added up into steps. Up/down tested; left/right and touchpad untested (no hardware). A `ClickThrough` skin gets no scrolls)
+- [ ] `$MouseX$` / `$MouseY$` in mouse actions: the mouse position inside the skin, or inside the meter when the action is on a meter; `$MouseX:%$` / `$MouseY:%$` give it in percent of the width / height
 - [ ] Bangs: `!EnableMouseAction`, `!DisableMouseAction`, `!ToggleMouseAction`, `!ClearMouseAction` (Meter Actions; `*` = all), their `…Group` versions for meter groups and `…SkinGroup` versions for skin groups (added 2026-11-25)
 - [x] `ToolTipText`, `ToolTipTitle`, `ToolTipIcon`, `ToolTipWidth`, `ToolTipType`, `ToolTipHidden` (on every meter type; the top visible meter under the mouse with its tooltip on wins; `%1`… stay live while it shows; `[Rainmeter]
         ToolTipHidden` is the default for meters. Laid out like Windows: icon + bold title, then the text wrapped at `ToolTipWidth`. Stock icons map to theme icons (`dialog-information`, …); an icon file is loaded once when the meter is built. Differences: `ToolTipType=1` (balloon) draws as a normal tooltip; a `ClickThrough` skin gets no tooltips; in WSLg it hides about 1 s after leaving the meter, to re-check on a real desktop)

@@ -1335,7 +1335,7 @@ pub fn update_one(
     let spot = |m: &Meter| (m.x_pos.offset(), m.y_pos.offset(), m.hidden);
     let before = spot(m);
     m.update(measures, values, layout.geometry());
-    let moved = spot(m);
+    let moved = spot(m) != before;
     layout.place(m, measures);
     let action = m.on_update.trim();
     ((!action.is_empty()).then(|| action.to_string()), moved)

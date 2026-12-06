@@ -48,6 +48,36 @@ pub fn position(window: &impl IsA<gtk4::Window>) -> Option<(i32, i32)> {
     })
 }
 
+/*  Where the pointer is on the screen, counted from the primary monitor's top-left like
+    position(). GTK4 only says where it is inside a window, so a drag asks the x server. */
+pub fn pointer(window: &impl IsA<gtk4::Window>) -> Option<(i32, i32)> {
+    let (display, xwindow) = x11_handles(window)?;
+    XLIB.with(|x| {
+        let x = x.as_ref()?;
+        let (mut root, mut child) = (0, 0);
+        let (mut rx, mut ry, mut wx, mut wy, mut buttons) = (0, 0, 0, 0, 0);
+        /*  Safety: as in position(). The x server fills in the pointer's screen position
+            (rx, ry); the rest it also returns, we don't need. */
+        let ok = unsafe {
+            (x.XQueryPointer)(display, xwindow, &mut root, &mut child, &mut rx, &mut ry, &mut wx, &mut wy, &mut buttons)
+        };
+        let (ox, oy) = crate::monitors::origin();
+        (ok != 0).then_some((rx - ox, ry - oy))
+    })
+}
+
+/*  Whether the window manager should do the dragging. Our own drag moves the window at each
+    mouse step; GNOME's window manager (Mutter, through XWayland) gets so busy with those moves
+    that the drag stutters (seen on a Pi 5), so on GNOME it moves the skin itself, and SnapEdges
+    and KeepOnScreen are applied once the skin stops. False for other window managers and when
+    not on X11. */
+pub fn window_manager_drags(window: &impl IsA<gtk4::Window>) -> bool {
+    let Ok(display) = WidgetExt::display(window.as_ref()).downcast::<X11Display>() else { return false };
+    // the name the window manager gives itself, e.g. "GNOME Shell", "Xfwm4", "Openbox", "KWin"
+    let name = display.screen().window_manager_name().to_lowercase();
+    name.contains("gnome") || name.contains("mutter")
+}
+
 /*  Moves a window that is already on screen to (x, y), counted from the primary monitor's
     top-left. Does nothing on Wayland. */
 pub fn move_to(window: &impl IsA<gtk4::Window>, (x, y): (i32, i32)) {
@@ -185,7 +215,7 @@ const ADD: std::ffi::c_long = 1;
 /*  KWin's blur behind the window (Blur=1). The rectangles [x, y, w, h], in window pixels,
     go into the window's _KDE_NET_WM_BLUR_BEHIND_REGION property: an empty list means the 
     whole window, and None deletes the property, which turns blur off. window managers
-    without blur ignore it. Does nothing on wayland. */
+    without blur ignore it. For x11 windows only. */
 pub fn set_blur(window: &impl IsA<gtk4::Window>, rects: Option<&[[i32; 4]]>) {
     let Some((display, xwindow)) = x11_handles(window) else { return };
     let Some(atom) = intern_atom(display, "_KDE_NET_WM_BLUR_BEHIND_REGION") else { return };

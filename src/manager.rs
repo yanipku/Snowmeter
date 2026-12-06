@@ -12,7 +12,7 @@ use crate::log::{log, Level};
 use gtk4::prelude::*;
 use gtk4::{gdk, gio, glib, Application, ApplicationWindow, DrawingArea};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
@@ -334,6 +334,12 @@ struct SkinWindow {
     timer: RefCell<Option<glib::SourceId>>,
     // Set while the skin is being moved, so letting go of it isn't a click (Rainmeter's m_Dragged)
     dragged: Cell<bool>,
+    /*  wayland drag: where the window realy is ( the last move the compositor has done),
+        and the moves sent since, each with the mark that tells us when it's done */
+    drag_at: Cell<(i32, i32)>,
+    drag_moves: RefCell<VecDeque<(u32, (i32, i32))>>,
+    // Set when our own drag moved the window, so the save after it doesn't adjust it again
+    moved_by_drag: Cell<bool>,
     // Draggable= (a Cell, so a bang can change it later)
     draggable: Cell<bool>,
     // KeepOnScreen=, SnapEdges=, ClickThrough= and AlwaysOnTop=
@@ -439,6 +445,9 @@ impl SkinWindow {
                 area: area.clone(),
                 timer: RefCell::new(None),
                 dragged: Cell::new(false),
+                drag_at: Cell::new((0, 0)),
+                drag_moves: RefCell::default(),
+                moved_by_drag: Cell::new(false),
                 draggable: Cell::new(settings.draggable),
                 keep_on_screen: Cell::new(settings.keep_on_screen),
                 snap_edges: Cell::new(settings.snap_edges),
@@ -512,8 +521,11 @@ impl SkinWindow {
         gtk4::STYLE_PROVIDER_PRIORITY_FALLBACK,
         );
 
-        /*  Drag with the left button to move the skin. The window manager does the moving,
-            which is the only way that works on Wayland as well as X11. */
+        /*  Drag with the left button to move the skin. We move the window ourselves, step by
+            step, so SnapEdges and KeepOnScreen work during the drag and Ctrl/Shift turn
+            snapping off (Rainmeter corrects each step of a Windows drag the same way). On
+            GNOME, where that makes the the drag stutter, and for a window we can't place
+            (Wayland without layer shell), the window manager moves it instead */
         let drag = gtk4::GestureDrag::new();
         drag.set_button(gdk::BUTTON_PRIMARY);
         let weak_window = window.downgrade();
@@ -536,26 +548,57 @@ impl SkinWindow {
             if !sw.dragged.get() && dx.hypot(dy) < 4.0 {
                 return;
             }
+            // Holding Ctrl or Shift turns snapping off, as in Rainmeter
+            let held = gesture.current_event_state();
+            let snapping = !held.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK);
             /*  A layer-shell window (Wayland) can't be moved by the window manager: we move
-                it. dx, dy count from the press point inside the window; once the window has
-                moved that much, the mouse is over the same point again, so each update only
-                adds the newest movement. */
-            if let Some((wx, wy)) = crate::wayland::position(&window) {
-                sw.dragged.set(true);
-                // Holding Ctrl or Shift turns snapping off, as in Rainmeter
-                let held = gesture.current_event_state();
-                let snapping = !held.intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK);
+                it. dx, dy count from the press point inside the window, as the compositor
+                has it placed when it sends the mouse event. That can be behind the moves we
+                asked for when the compositor is slow, so we add dx, dy to where the window
+                really is (the last move a mark says is done), not to the last one asked for. */
+            if let Some(now) = crate::wayland::position(&window) {
+                let mut moves = sw.drag_moves.borrow_mut();
+                if !sw.dragged.get() {
+                    // A new drag: moves from before have long been done
+                    sw.dragged.set(true);
+                    moves.clear();
+                    sw.drag_at.set(now);
+                }
+                let answered = crate::wayland::answered();
+                while let Some(&(mark, pos)) = moves.front() && mark <= answered {
+                    sw.drag_at.set(pos);
+                    moves.pop_front();
+                }
+                let (wx, wy) = sw.drag_at.get();
                 let target = sw.adjust_move((wx + dx as i32, wy + dy as i32), snapping);
                 crate::wayland::move_to(&window, target, false);
-                sw.position_changed(); // saved once the moving stops, as on X11
+                match crate::wayland::mark() {
+                    Some(mark) => moves.push_back((mark, target)),
+                    None => sw.drag_at.set(target),
+                }
+                drop(moves);
+                sw.moved_by_drag.set(true);
+                sw.position_changed(); // saved once the moving stops
                 return;
             }
-            let Some((x, y)) = gesture.start_point() else { return };
+            /*  X11: the X server tells where the pointer is on the screen right now, so the
+                window's corner goes there, less the point it was grabbed by. The same as
+                Rainmeter: where the window was + how far the mouse moved. Not on GNOME, where
+                the window manager drags (see x11::window_manager_drags). */
+            if !crate::x11::window_manager_drags(&window) && let Some((mx, my)) = crate::x11::pointer(&window) {
+                sw.dragged.set(true);
+                let target = sw.adjust_move((mx - px.round() as i32, my - py.round() as i32), snapping);
+                crate::x11::move_to(&window, target);
+                sw.moved_by_drag.set(true);
+                sw.position_changed(); // saved once the moving stops
+                return;
+            }
+            // GNOME, anything else: the window manager does the moving
             let (Some(device), Some(surface)) = (gesture.device(), window.surface()) else { return };
             if let Ok(toplevel) = surface.downcast::<gdk::Toplevel>() {
                 sw.dragged.set(true);
                 let button = gesture.current_button() as i32;
-                toplevel.begin_move(&device, button, x, y, gesture.current_event_time());
+                toplevel.begin_move(&device, button, px, py, gesture.current_event_time());
             }
             // The window manager owns the pointer now; end our gesture
             gesture.reset();
@@ -1160,16 +1203,25 @@ impl SkinWindow {
         Some(gdk::Rectangle::new(x, y, w, h))
     }
 
+    // Whether Ctrl or Shift is held down right now (Rainmeter's IsCtrlKeyDown / IsShiftKeyDown)
+    fn ctrl_or_shift_held(&self) -> bool {
+        let keyboard = WidgetExt::display(&self.window).default_seat().and_then(|seat| seat.keyboard());
+        keyboard.is_some_and(|k| k.modifier_state().intersects(gdk::ModifierType::CONTROL_MASK | gdk::ModifierType::SHIFT_MASK))
+    }
+
     // Saves where the window is, unless that's already saved
     fn save_position_now(&self) {
         let pos = crate::wayland::position(&self.window).or_else(|| crate::x11::position(&self.window));
         let Some(mut pos) = pos else { return };
-        // On X11 the window manager did the moving, so SnapEdges and KeepOnScreen can only
-        // put the window right now that it has stopped (on Wayland the drag already did)
-        let adjusted = self.adjust_move(pos, true);
-        if adjusted != pos {
-            crate::x11::move_to(&self.window, adjusted);
-            pos = adjusted;
+        /*  Moved by something else than our drag (the window manager, !Move): SnapEdges and 
+            KeepOnScreen put it right now that it has stopped, as Rainmeter does for every
+            move. Our drag already did, at each step. take() also clears the flag. */
+        if !self.moved_by_drag.take() {
+            let adjusted = self.adjust_move(pos, !self.ctrl_or_shift_held());
+            if adjusted != pos {
+                crate::x11::move_to(&self.window, adjusted);
+                pos = adjusted;
+            }
         }
         if self.saved_position.get() == Some(pos) {
             return; // only resized (DynamicWindowSize), or moved back to where it was
