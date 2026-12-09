@@ -5,7 +5,7 @@ use crate::{blur, formula, paths, textfile, writekey};
 use crate::log::{log, skin_log, Level};
 use crate::measure::Measure;
 use crate::parse::whole_number;
-use crate::position::ZPos;
+use crate::position::{eval_formula, ZPos};
 use crate::skin::Skin;
 use std::path::Path;
 
@@ -52,28 +52,42 @@ impl Pick {
 
 /*  !ZPos, !Draggable, !ClickThrough, !KeepOnScreen, !SnapEdges, !Move. For the settings, the
     number is the bang's argument: 1 on, 0 off, -1 toggle (any other number counts as on). */
-#[derive(Debug, PartialEq, Clone, Copy)]
+#[derive(Debug, PartialEq, Clone)]
 pub enum WindowBang {
     ZPos(ZPos),
     Draggable(i32),
     ClickThrough(i32),
     KeepOnScreen(i32),
     SnapEdges(i32),
-    Move(i32, i32),     // !Move X Y: where the skin's top-left corner goes (primary monitor = 0,0)
-    Transparency(u8),   // !SetTransparency: the new alpha, 0 (invisible) to 255; not saved
-    FadeDuration(u32),  // !FadeDuration: in ms, used from the next fade on
-    Show,               // !Show, !Hide, !Toggle: show or hide the window (not saved)
+    Move(i32, i32),             // !Move X Y: where the skin's top-left corner goes (primary monitor = 0,0)
+    // !SetWindowPosition X Y [AnchorX AnchorY]: the new texts, a (formula) already worked out
+    SetPosition(String, String, Option<(String, String)>),
+    SetAnchor(String, String),  // !SetAnchor AnchorX AnchorY: the same, anchors only
+    Transparency(u8),           // !SetTransparency: the new alpha, 0 (invisible) to 255; not saved
+    FadeDuration(u32),          // !FadeDuration: in ms, used from the next fade on
+    Show,                       // !Show, !Hide, !Toggle: show or hide the window (not saved)
     Hide,
     Toggle,
-    ShowFade,           // !ShowFade, !HideFade, !ToggleFade: the same, with a fade
+    ShowFade,                   // !ShowFade, !HideFade, !ToggleFade: the same, with a fade
     HideFade,
     ToggleFade,
-    ForceVisible,       // !ForceEnableVisibleMode: counts as visible until the next refresh
+    ForceVisible,               // !ForceEnableVisibleMode: counts as visible until the next refresh
 }
 
 // A setting's new value from one of those numbers and its value now
 pub fn flag(n: i32, now: bool) -> bool {
     if n == -1 { !now } else { n != 0 }
+}
+
+/*  WindowX/WindowY/AnchorX/AnchorY in a bang, as Rainmeter's ParseFormulaWithModifiers:
+    a (formula) worked out, the modifiers kept ("(100+50)R" becomes "150R"); a broken
+    formula is logged and kept as typed */
+fn window_formula(text: &str) -> String {
+    let (text, error) = eval_formula(text);
+    if let Some(error) = error {
+        skin_log(Level::Error, &error);
+    }
+    text
 }
 
 // !ActivateConfig, !DeactivateConfig, !ToggleConfig, !DeactivateConfigGroup
@@ -88,11 +102,12 @@ pub enum ConfigBang {
 // Which skin a bang runs on
 #[derive(Debug, PartialEq)]
 pub enum Target {
-    This,           // the skin whose action it is
-    Config(String), // the skin of another config, like illustro\Clock
-    All,            // every running skin
-    Group(String),  // every running skin in a group, for !RefreshGroup and others
-    Nowhere,        // a group bang without its group: Rainmeter reports it and runs nothing
+    This,               // the skin whose action it is
+    Config(String),     // the skin of another config, like illustro\Clock
+    Running(String),    // a running skin, by config: !SetWindowPosition's last argument
+    All,                // every running skin
+    Group(String),      // every running skin in a group, for !RefreshGroup and others
+    Nowhere,            // a group bang without its group, or a wrong argument count: reported, nothing run
 }
 
 /*  How many arguments each bang takes. One more is the config to run it on, and
@@ -117,13 +132,57 @@ fn arg_count(bang: &str) -> Option<usize> {
         "zpos" | "changezpos" | "draggable" | "clickthrough" | "keeponscreen" | "snapedges" => Some(1),
         "setupdate" => Some(1),
         "settransparency" | "fadeduration" => Some(1),
-        "setvariable" | "move" => Some(2),
+        "setvariable" | "move" | "setanchor" => Some(2),
         "commandmeasure" | "commandmeasuregroup" => Some(2),
         "movemeter" => Some(3),
         "setoption" => Some(3),
         "setoptiongroup" => Some(3),
         _ => None,
     }
+}
+
+/*  Every bang name as Rainmeter spells it (the tables in its CommandHandler.cpp), so
+    log lines name a bang the same way whatever case the skin typed: !togglemeter is 
+    logged as !ToggleMeter */
+const BANG_NAMES: &[&str] = &[
+    // the skin's own bangs: skin
+    "Refresh", "Redraw", "Update", "SetUpdate", "ForceEnableVisibleMode",
+    "Hide", "Show", "Toggle", "HideFade", "ShowFade", "ToggleFade", "FadeDuration",
+    "ShowBlur", "HideBlur", "ToggleBlur", "AddBlur", "RemoveBlur", "Move",
+    "SetAnchor", "SetWindowPosition", "SetZoomFactor", "ZPos", "ChangeZPos",
+    "ClickThrough", "Draggable", "SnapEdges", "KeepOnScreen", "AutoSelectScreen",
+    "SetTransparency", "SetVariable", "SetOption", "SkinCustomMenu",
+    // measure
+    "DisableMeasure", "EnableMeasure", "ToggleMeasure", "PauseMeasure", "UnpauseMeasure",
+    "TogglePauseMeasure", "UpdateMeasure", "CommandMeasure", "PluginBang",
+    //meter
+    "HideMeter", "ShowMeter", "ToggleMeter", "MoveMeter", "UpdateMeter",
+    "DisableMouseAction", "ClearMouseAction", "EnableMouseAction", "ToggleMouseAction",
+    // group bangs: skin
+    "RefreshGroup", "UpdateGroup", "RedrawGroup", "HideGroup", "ShowGroup", "ToggleGroup",
+    "HideFadeGroup", "ShowFadeGroup", "ToggleFadeGroup", "FadeDurationGroup", "ZPosGroup",
+    "ClickThroughGroup", "DraggableGroup", "SnapEdgesGroup", "KeepOnScreenGroup",
+    "AutoSelectScreenGroup", "SetTransparencyGroup", "SetVariableGroup", "SetOptionGroup",
+    "DisableMouseActionSkinGroup", "ClearMouseActionSkinGroup",
+    "EnableMouseActionSkinGroup", "ToggleMouseActionSkinGroup",
+    //measure
+    "DisableMeasureGroup", "EnableMeasureGroup", "ToggleMeasureGroup", "PauseMeasureGroup",
+    "UpdateMeasureGroup", "UnpauseMeasureGroup", "TogglePauseMeasureGroup",
+    "CommandMeasureGroup",
+    //meter
+    "HideMeterGroup", "ShowMeterGroup", "ToggleMeterGroup", "UpdateMeterGroup",
+    "DisableMouseActionGroup", "ClearMouseActionGroup", "EnableMouseActionGroup",
+    "ToggleMouseActionGroup", 
+    // the program's bangs
+    "ActivateConfig", "DeactivateConfig", "ToggleConfig", "DeactivateConfigGroup",
+    "WriteKeyValue", "LoadLayout", "SetClip", "SendKey", "SetWallpaper", "About", "Debug",
+    "Manage", "SkinMenu", "TrayMenu", "ResetStats", "Log", "RefreshApp", "Quit", "Restart", 
+    "EditSkin", "LsBoxHook",
+];
+
+// A bang's name as Rainmeter spell it; a name it doesn't know stays as typed
+pub fn bang_name(typed: &str) -> &str {
+    BANG_NAMES.iter().find(|n| n.eq_ignore_ascii_case(typed)). copied().unwrap_or(typed)
 }
 
 // the plain bang a skin group bang runs on each member, like "refresh" for !RefreshGroup
@@ -139,6 +198,7 @@ fn group_base(bang: &str) -> Option<&str> {
 
 pub fn target(cmd: &str) -> Target {
     let Some((name, args)) = parse_bang(cmd) else { return Target::This };
+    let name = bang_name(name); // log lines spell it as Rainmeter does
     let lower = name.to_ascii_lowercase();
     /*  !RefreshGroup and the other: the group comes after the plain bang's arguments.
         An empty one means every skin, as in Rainmeter. */
@@ -151,6 +211,18 @@ pub fn target(cmd: &str) -> Target {
             }
             Some("") => Target::All,
             Some(group) => Target::Group(group.to_string()),
+        };
+    }
+    /*  !SetWindowPosition: 2 or 4 arguments act on this skin; with 3 or 5 the last 
+        is the config of a running skin ("*" is just a name there, as in Rainmeter). */
+    if lower == "setwindowposition" {
+        return match args.len() {
+            2 | 4 => Target::This,
+            3 | 5 => Target::Running(args[args.len() - 1].clone()),
+            _ => {
+                skin_log(Level::Error, &format!("!{name}: Invalid parameters"));
+                Target::Nowhere
+            }
         };
     }
     let Some(count) = arg_count(&lower) else { return Target::This };
@@ -168,6 +240,7 @@ pub fn execute(skin: &mut Skin, cmd: &str) -> After {
         skin_log(Level::Warning, &format!("Running programs isn't supported yet: {cmd}"));
         return After::Nothing;
     };
+    let name = bang_name(name); // log lines spell it as Rainmeter does
     // Bang names ignore case: !hidemeter works as well as !HideMeter
     let lower = name.to_ascii_lowercase();
     // A group bang runs as the plain bang: !RefreshGroup refreshes each skin it's sent to
@@ -440,6 +513,25 @@ pub fn execute(skin: &mut Skin, cmd: &str) -> After {
             // ParseInt again: a number or a (formula), the fraction dropped; else 0
             let int = |a: &str| whole_number(a, 0, "", "");
             After::Window(WindowBang::Move(int(x), int(y)))
+        }
+        "setwindowposition" => {
+            // the last of 3 or 5 is the config, which target() has already used
+            let (x, y, anchor) = match args.as_slice() {
+                [x, y] | [x, y, _] => (x, y, None),
+                [x, y, ax, ay] | [x, y, ax, ay, _] => (x, y, Some((ax, ay))),
+                _ => return After::Nothing, // target() has reported it
+            };
+            // worked out in Rainmeter's order: X, Y, then the anchors
+            let (x, y) = (window_formula(x), window_formula(y));
+            let anchor = anchor.map(|(ax, ay)| (window_formula(ax), window_formula(ay)));
+            After::Window(WindowBang::SetPosition(x, y, anchor))
+        }
+        "setanchor" => {
+            let [x, y, ..] = args.as_slice() else {
+                skin_log(Level::Error, &format!("!{name}: Incorrect number of arguments"));
+                return After::Nothing;
+            };
+            After::Window(WindowBang::SetAnchor(window_formula(x), window_formula(y)))
         }
         "movemeter" => {
             let [x, y, meter_name, ..] = args.as_slice() else {
@@ -722,6 +814,16 @@ mod tests {
         // !Move takes two
         assert_eq!(target("!Move 10 20"), Target::This);
         assert_eq!(target("!Move 10 20 Other"), config("Other"));
+        // !SetWindowPosition: 2 or 4 for this skin, 3 or 5 end with a running skin's config
+        let running = |c: &str| Target::Running(c.to_string());
+        assert_eq!(target("!SetWindowPosition 10 20"), Target::This);
+        assert_eq!(target("!SetWindowPosition 10 20 50% 50%"), Target::This);
+        assert_eq!(target("!SetWindowPosition 10 20 other"), running("other"));
+        assert_eq!(target("!SetWindowPosition 10 20 50% 50% other"), running("other"));
+        assert_eq!(target("!SetWindowPosition 10 20 *"), running("*"));
+        assert_eq!(target("!SetWindowPosition 10"), Target::Nowhere);
+        // !SetAnchor take two
+        assert_eq!(target("!SetAnchor 0 0 Other"), config("Other"));
     }
 
     #[test]
@@ -797,6 +899,10 @@ mod tests {
         assert_eq!(bang("  !RainmeterShowMeter A"), ("ShowMeter", vec!["A".into()]));
         assert_eq!(bang("!Redraw"), ("Redraw", vec![]));
         assert_eq!(parse_bang(r#""https://rainmeter.net""#), None);
+        // log lines spell a bang as Rainmeter does
+        assert_eq!(bang_name("togglemeter"), "ToggleMeter");
+        assert_eq!(bang_name("SETWINDOWPOSITION"), "SetWindowPosition");
+        assert_eq!(bang_name("NoSuchBang"), "NoSuchBang");
     }
 
     #[test]

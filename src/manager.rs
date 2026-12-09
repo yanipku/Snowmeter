@@ -2,7 +2,7 @@
     as in Rainmeter, where at most one skin of each config runs at a time. */
 use crate::action::{self, After, ConfigBang, Pick, Target, WindowBang};
 use crate::dollarvar::SkinInfo;
-use crate::position::ZPos;
+use crate::position::{Options, ZPos};
 use crate::config::{self, Config, SkinSettings};
 use crate::lang::tr;
 use crate::meter;
@@ -232,7 +232,6 @@ impl Manager {
         if let Some(sw) = removed {
             // The section name from the skin itself, with its real capitalization
             let name = sw.skin.borrow().config.clone();
-            self.save_active(&name, 0);
             self.save_active(&name, 0);
             sw.fade_out_and_close();
         }
@@ -848,6 +847,8 @@ impl SkinWindow {
                 ("ClickThrough", bit(on))
             }
             WindowBang::Move(x, y) => return self.move_bang((x, y)),
+            WindowBang::SetPosition(x, y, anchor) => return self.set_position_bang(Some((x, y)), anchor),
+            WindowBang::SetAnchor(x, y) => return self.set_position_bang(None, Some((x, y))),
             WindowBang::Transparency(alpha) => {
                 // kept for later fades (unload fades out from it), but not saved, as Rainmeter
                 self.alpha.set(alpha);
@@ -1099,22 +1100,64 @@ impl SkinWindow {
     }
 
     /*  !Move X Y: puts the skin's top-left corner at (x, y), counted from the primary
-        monitor, and saves WindowX/WindowY as plain numbers, as Rainmeter does. KeepOnScreen
-        applies, but snapping doesn't (Rainmeter snaps only while dragging). */
+        monitor; WindowX/WindowY as plain numbers, as Rainmeter does. */
     fn move_bang(&self, pos: (i32, i32)) {
         let Some(manager) = self.manager.upgrade() else { return };
+        let opts = crate::position::moved(&self.position_options(&manager), pos, self.size());
+        self.place_and_save(&manager, &opts, false);
+    }
+
+    /*  !SetWindowPosition X Y [AnchorX AnchorY] and !SetAnchor AnchorX AnchorY: the texts
+        given replace the old ones (None: kept), and are saved as typed */
+    fn set_position_bang(&self, xy: Option<(String, String)>, anchor: Option<(String, String)>) {
+        let Some(manager) = self.manager.upgrade() else { return };
+        let mut opts = self.position_options(&manager);
+        if let Some((x, y)) = xy {
+            (opts.x, opts.y) = (x, y);
+        }
+        let anchored = anchor.is_some();
+        if let Some((ax, ay)) = anchor {
+            (opts.anchor_x, opts.anchor_y) = (ax, ay);
+        }
+        self.place_and_save(&manager, &opts, anchored);
+    }
+
+    /*  The skin's WindowX/WindowY/AnchorX/AnchorY as Rainmeter holds them now. They come
+        from the settings file, but with SavePosition=0 the file keeps the old place after a
+        drag or a move, so X and Y are rebuilt from where the skin is, in their old form
+        (Rainmeter's ComputeOptionValueFromPosition keeps them that way). */
+    fn position_options(&self, manager: &Manager) -> Options {
         let config = self.skin.borrow().config.clone();
-        let size = self.size();
-        let opts = crate::position::moved(&config::read_position(&manager.cfg, &config), pos, size);
-        let mut pos = crate::position::resolve(&opts, size, &crate::monitors::monitor_rects());
-        pos = self.adjust_move(pos, false);
+        let mut opts = config::read_position(&manager.cfg, &config);
+        if !self.save_position.get() && let Some(pos) = self.saved_position.get() {
+            let rects = crate::monitors::monitor_rects();
+            (opts.x, opts.y) = crate::position::to_options(&opts, pos, self.size(), &rects);
+        }
+        opts
+    }
+
+    /*  Put the skin where `opts` say, for !Move, !SetWindowPosition and !SetAnchor.
+        KeepOnScreen applies, but snapping doesn't (Rainmeter snaps only while dragging).
+        then writes AnchorX/AnchorY when the bang set them, and WindowX/WindowY when
+        SavePosition=1, both in one write of the file. */
+    fn place_and_save(&self, manager: &Manager, opts: &Options, anchored: bool) {
+        let pos = crate::position::resolve(opts, self.size(), &crate::monitors::monitor_rects());
+        let pos = self.adjust_move(pos, false);
         self.move_window(pos);
         /*  The move makes X11 report a new position: this stops that from saving it again
             in the old form */
         self.saved_position.set(Some(pos));
-        if self.save_position.get()
-            && let Err(e) = config::save_position(&manager.cfg, &config, &opts.x, &opts.y) 
-        {
+        let mut keys: Vec<(&str, String)> = Vec::new();
+        if anchored {
+            keys.push(("AnchorX", opts.anchor_x.clone()));
+            keys.push(("AnchorY", opts.anchor_y.clone()));
+        }
+        if self.save_position.get() {
+            keys.push(("WindowX", opts.x.clone()));
+            keys.push(("WindowY", opts.y.clone()));
+        }
+        let config = self.skin.borrow().config.clone();
+        if !keys.is_empty() && let Err(e) = config::save_options(&manager.cfg, &config, &keys) {
             self.log(Level::Error, &format!("Can't save the skin's position: {e}"));
         }
     }
@@ -1889,6 +1932,15 @@ fn show_menu(&self, x: f64, y: f64) {
                         Vec::new()
                     }
                 },
+                // !SetWindowPosition's config: a running skin only, with Rainmeter's own message
+                Target::Running(config) => match manager.find(&config) {
+                    Some(other) => vec![other],
+                    None => {
+                        let bang = action::parse_bang(command).map_or("", |(name, _)| action::bang_name(name));
+                        self.log(Level::Error, &format!("!{bang}: Skin \"{config}\" not found"));
+                        Vec::new()
+                    }
+                },
             };
             for sw in targets {
                 match sw.run(command) {
@@ -1990,12 +2042,12 @@ fn show_menu(&self, x: f64, y: f64) {
 
     // A bang named a config that isn't running: a warning if the folder exists, else an error
     fn warn_missing(&self, command: &str, config: &str) {
-        let bang = command.split_whitespace().next().unwrap_or(command);
+        let bang = action::parse_bang(command).map_or("", |(name, _)| action::bang_name(name));
         let folder = self.skin.borrow().skins_root.join(config.replace('\\', "/"));
         if folder.is_dir() {
-            self.log(Level::Warning, &format!("{bang}: Skin \"{config}\" is not active"));
+            self.log(Level::Warning, &format!("!{bang}: Skin \"{config}\" is not active"));
         } else {
-            self.log(Level::Error, &format!("{bang}: Skin \"{config}\" does not exist"));
+            self.log(Level::Error, &format!("!{bang}: Skin \"{config}\" does not exist"));
         }
     }
 }
