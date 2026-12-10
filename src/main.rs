@@ -147,10 +147,13 @@ fn main() -> glib::ExitCode {
     let (skins_dir, source) = config::resolve_skins_dir(skins_dir_arg, &cfg);
     let root = config::ensure_skins_dir(&skins_dir).unwrap_or_else(|e| fail(&e));
 
+    // Each config's LoadOrder=, read once as Rainmeter does: the start order and bang order
+    let load_orders = config::load_orders(&cfg);
+
     /*  The skins to run: the ones named on the command line, else the ones that were
         running last time (Active= in the settings file) */
     let files: Vec<(String, Result<PathBuf, String>)> = if skin_args.is_empty() {
-        config::active_skins(&cfg, &root)
+        config::active_skins(&cfg, &root, &load_orders)
             .into_iter()
             .map(|path| (path.display().to_string(), Ok(path)))
             .collect()
@@ -186,7 +189,7 @@ fn main() -> glib::ExitCode {
     let app = Application::builder()
         .application_id("org.example.snowmeter")
         .build();
-    let manager = manager::Manager::new(&app, &root, &cfg);
+    let manager = manager::Manager::new(&app, &root, &cfg, load_orders);
     /*  Ctrl+C (SIGINT), kill (SIGTERM) and closing the terminal (SIGHUP): all close the skins
         properly, running their OnCloseAction. Glib runs this from the main loop, not
         inside the signal itself, so it's safe to touch the skins. */

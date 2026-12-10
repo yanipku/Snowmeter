@@ -27,6 +27,8 @@ pub struct Manager {
     /*  Skins fading out after an unload (Rainmeter's "unmanaged" skins): they're out of
         'skins' but not closed yet. this list keeps them alive, and quit() closes them first. */
     closing: RefCell<Vec<Rc<SkinWindow>>>,
+    // Each config's LoadOrder= (lowercase keys), read at start-up: see load_order()
+    load_orders: HashMap<String, i32>,
 }
 
 /*  Loads a skin file that has no window yet. [$SkinX] and the others see where its settings
@@ -66,13 +68,14 @@ fn launch_default(path: &Path) -> Result<(), glib::Error> {
 }
 
 impl Manager {
-    pub fn new(app: &Application, skins_root: &Path, cfg: &Config) -> Rc<Manager> {
+    pub fn new(app: &Application, skins_root: &Path, cfg: &Config, load_orders: HashMap<String, i32>) -> Rc<Manager> {
         let manager = Rc::new(Manager {
             app: app.clone(),
             skins_root: skins_root.to_path_buf(),
             cfg: cfg.clone(),
             skins: RefCell::new(HashMap::new()),
             closing: RefCell::new(Vec::new()),
+            load_orders,
         });
         manager.add_app_actions();
         manager
@@ -177,6 +180,11 @@ impl Manager {
         self.skins.borrow().get(&config_key(config)).cloned()
     }
 
+    // A config's LoadOrder= (0 when it has none), as Rainmeter's GetLoadOrder
+    fn load_order(&self, config: &str) -> i32 {
+        self.load_orders.get(&config_key(config)).copied().unwrap_or(0)
+    }
+
     /*  Loads a skin of `config`. Without a file, the config's first .ini (Rainmeter
         would use the one its settings remember; we don't save settings yet).
         If that very file already runs, its window is only brought to the front. */
@@ -277,9 +285,10 @@ impl Manager {
                 Ok(())
             }
             ConfigBang::Deactivate { config: Some(config) } if config == "*" => {
-                let keys: Vec<String> = self.skins.borrow().keys().cloned().collect();
-                for key in keys {
-                    self.deactivate(&key);
+                // every running skin, in load orders, as Rainmeter's GetSkinsByLoadOrder
+                for sw in self.all() {
+                    let config = sw.skin.borrow().config.clone();
+                    self.deactivate(&config);
                 }
                 Ok(())
             }
@@ -308,12 +317,21 @@ impl Manager {
         }
     }
 
-    // Every running skin. A copy of the list, so the map isn't borrowed while bangs run.
+    /*  Every running skin, in Rainmeter's GetSkinsByLoadOrder order: by LoadOrder, then by
+        config name (case counts, as in Rainmeter's skin map: "Z" comes before "a").
+        A copy of the list, so the map isn't borrowed while bangs run. */
     fn all(&self) -> Vec<Rc<SkinWindow>> {
-        let skins = self.skins.borrow();
-        let mut keys: Vec<&String> = skins.keys().collect();
-        keys.sort();
-        keys.into_iter().map(|k| skins[k].clone()).collect()
+        let mut list: Vec<(i32, String, Rc<SkinWindow>)> = self
+            .skins
+            .borrow()
+            .values()
+            .map(|sw| {
+                let config = sw.skin.borrow().config.clone();
+                (self.load_order(&config), config, sw.clone())
+            })
+            .collect();
+        list.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+        list.into_iter().map(|(_, _, sw)| sw).collect()
     }
 
     // the running skins in a group (the skin's Group= or the settings file's), in the same order

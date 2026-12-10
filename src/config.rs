@@ -4,6 +4,7 @@ use crate::parse::whole_number;
 use crate::paths;
 use crate::position::{eval_formula, Options, ZPos};
 use crate::textfile;
+use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -434,32 +435,53 @@ pub fn save_missing_settings(cfg: &Config, config: &str, s: &SkinSettings) -> Re
     save_options(cfg, config, &missing)
 }
 
-/*  Every config with a valid Active=N: the skin files to load at start-up.
-    As in Rainmeter, a number outside 1..=(number of files) is ignored. */
-pub fn active_skins(cfg: &Config, root: &Path) -> Vec<PathBuf> {
+/*  LoadOrder= of every config in the settings file (Rainmeter's ReadInt, default 0),
+    keys in lowercase. Like Rainmeter, we read them once with the other settings at 
+    start-up (and, later, at !RefreshApp); refreshing one skin doesn't re-read them. */
+pub fn load_orders(cfg: &Config) -> HashMap<String, i32> {
+    let text = textfile::read_text(&cfg.file).unwrap_or_default();
+    let ini = Ini::parse(&text);
+    let mut orders = HashMap::new();
+    for section in &ini.sections {
+        let text = section.options.get("loadorder").map(String::as_str).unwrap_or("");
+        // A section written twice: the first one counts, as Ini::section
+        orders
+            .entry(section.name.to_lowercase())
+            .or_insert_with(|| whole_number(text, 0, &section.name, "loadorder"));
+    }
+    orders
+}
+
+/*  Every config with a valid Active=N: the skin files to load at start-up, in Rainmeter's
+    order: by LoadOrder (`orders`, from load_orders), and with the same LoadOrder in the 
+    order their sections come in the settings file. As in Rainmeter, a number outside 
+    1..=(number of files) is ignored. */
+pub fn active_skins(cfg: &Config, root: &Path, orders: &HashMap<String, i32>) -> Vec<PathBuf> {
     let Ok(text) = textfile::read_text(&cfg.file) else { return Vec::new() };
     let ini = Ini::parse(&text);
-    // The config folders, each once (list_skins is sorted, so a config's files are together)
-    let mut configs: Vec<String> = list_skins(root)
-        .iter()
-        .filter_map(|rel| Some(rel.replace('/', "\\").rsplit_once('\\')?.0.to_string()))
-        .collect();
-    configs.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
-
-    let mut found = Vec::new();
-    for config in configs {
-        let Some(active) = ini.section(&config).and_then(|s| s.options.get("active")) else {
+    let mut found: Vec<(i32,PathBuf)> = Vec::new();
+    for section in &ini.sections {
+        let config = section.name.as_str();
+        // Not a skin: Rainmeter's own sections, ours, and a section written twice
+        if ["Rainmeter", "TrayMeasure", cfg.section].contains(&config)
+            || ini.section(config).is_some_and(|first| !std::ptr::eq(first, section))
+        {
             continue;
-        };
+        }
+        let Some(active) = section.options.get("active") else { continue };
         let Ok(n) = active.trim().parse::<usize>() else { continue };
-        let files = config_files(root, &config);
-        if n >= 1 && n <= files.len() {
-            if let Ok(path) = find_in_skins(&format!("{config}\\{}", files[n - 1]), root) {
-                found.push(path);
-            }
+        let files = config_files(root, config); // none when there's no such folder
+        if n >= 1
+            && n <= files.len()
+            && let Ok(path) = find_in_skins(&format!("{config}\\{}", files[n - 1]), root)
+        {
+            let order = orders.get(&config.to_lowercase()).copied().unwrap_or(0);
+            found.push((order, path));
         }
     }
-    found
+    // sort_by_key is stable: skins with the same LoadOrder keep the file's order
+    found.sort_by_key(|(order, _)| *order);
+    found.into_iter().map(|(_, path)| path).collect()
 }
 
 #[cfg(test)]
@@ -508,11 +530,11 @@ mod tests {
         assert_eq!(config_files(&root, "suite/clock"), ["A.ini", "b.ini"]);
         save_active(&cfg, "Suite/Clock", 2).unwrap();
         assert_eq!(fs::read_to_string(&cfg.file).unwrap(), "[Snowmeter]\n\n[Suite\\Clock]\nActive=2\n");
-        assert_eq!(active_skins(&cfg, &root), [root.join("Suite/Clock/b.ini")]);
+        assert_eq!(active_skins(&cfg, &root, &HashMap::new()), [root.join("Suite/Clock/b.ini")]);
         // 0 (not loaded) and numbers past the last file load nothing
         for n in [0, 3] {
             save_active(&cfg, "Suite\\Clock", n).unwrap();
-            assert!(active_skins(&cfg, &root).is_empty());
+            assert!(active_skins(&cfg, &root, &HashMap::new()).is_empty());
         }
         fs::remove_dir_all(&base).unwrap();
     }
@@ -596,6 +618,26 @@ mod tests {
         assert!(has_settings(&cfg, "Suite/Clock"));
         let s = read_skin_settings(&cfg, "Suite/Clock");
         assert_eq!((s.position.x.as_str(), s.draggable), ("200", false));
+        fs::remove_dir_all(&base).unwrap();
+    }
+
+    #[test]
+    fn start_order_follows_load_order() {
+        let base = env::temp_dir().join(format!("snowmeter-test-order-{}", std::process::id()));
+        let root = base.join("Skins");
+        for config in ["A", "B", "C"] {
+            fs::create_dir_all(root.join(config)).unwrap();
+            fs::write(root.join(config).join("S.ini"), "").unwrap();
+        }
+        let root = root.canonicalize().unwrap();
+        let cfg = Config { dir: base.clone(), file: base.join("Snowmeter.ini"), section: "Snowmeter" };
+        // C has no LoadOrder (0); B and A both have 1, so they keep the file's order
+        let text = "[B]\nActive=1\nLoadOrder=1\n\n[C]\nActive=1\n\n[A]\nActive=1\nLoadOrder=(2-1)\n";
+        fs::write(&cfg.file, text).unwrap();
+        let orders = load_orders(&cfg);
+        assert_eq!((orders["a"], orders["b"], orders["c"]), (1, 1, 0));
+        let expected = ["C", "B", "A"].map(|c| root.join(c).join("S.ini"));
+        assert_eq!(active_skins(&cfg, &root, &orders), expected);
         fs::remove_dir_all(&base).unwrap();
     }
 }
