@@ -253,7 +253,7 @@ pub struct SkinFolder {
     pub folders: Vec<SkinFolder>,
 }
 
-// Every skin under the skins folder, as a tree of folders (see tree_from)
+// Every skin under the skins folder, as a tree of folders (see tree_from [config.rs#L264])
 pub fn skin_tree(root: &Path) -> Vec<SkinFolder> {
     tree_from(&list_skins(root))
 }
@@ -356,13 +356,20 @@ pub fn read_skin_settings(cfg: &Config, config: &str) -> SkinSettings {
     let ini = Ini::parse(&text);
     let name = config.trim().replace('/', "\\");
     let section = ini.section(&name);
-    let get = |key: &str| section.and_then(|s| s.options.get(key)).map(|v| v.trim().to_string());
+    skin_settings_from(&name, |key| section.and_then(|s| s.options.get(key)).map(|v| v.trim().to_string()))
+}
+
+/*  The window settings from any list of keys: `get` gives a key 's text (asked in lower
+    case), or None when it's missing. read_skin_settings uses the settings file; a first
+    load uses the skin's own Default ... keys (manager::load_skin). `name`is the config,
+    for the log of a broken formula. */
+pub fn skin_settings_from(name: &str, get: impl Fn(&str) -> Option<String>) -> SkinSettings {
     /*  Rainmeter's ReadInt / ReadBool (!= 0): a whole number, formulas allowed. A broken
         formula is logged from this config: Formula: ... in key "AlphaValue" in [Demo/Demo] */
-    let source: Rc<str> = Rc::from(name.as_str());
+    let source: Rc<str> = Rc::from(name);
     let int = |key: &str, default: i32| {
         let text = get(&key.to_lowercase()).unwrap_or_default();
-        with_source(&source, || whole_number(&text, default, &name, key))
+        with_source(&source, || whole_number(&text, default, name, key))
     };
     let get_bool = |key: &str, default: bool| int(key, i32::from(default)) != 0;
 
@@ -370,7 +377,7 @@ pub fn read_skin_settings(cfg: &Config, config: &str) -> SkinSettings {
     let or_zero = |key: &str| {
         let (text, error) = eval_formula(&get(key).unwrap_or_else(|| "0".into()));
         if let Some(error) = error {
-            log(Level::Error, &name, &error);
+            log(Level::Error, name, &error);
         }
         text
     };

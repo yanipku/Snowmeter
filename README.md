@@ -59,7 +59,6 @@ Skins are meant to work as they do on Windows. Where Snowmeter does something di
 - On GNOME, the window manager (Mutter) drags the skin, because moving it ourselves at each mouse step makes Mutter stutter. So `SnapEdges` and `KeepOnScreen` apply when the drag ends and the skin jumps into place; Ctrl/Shift held as you let go turns snapping off. On X11 and Wayland (layer-shell) they work during the drag, as on Windows.
 - Right-click menu: the skin name isn't bold (GTK's menus have no markup); Edit skin opens the `.ini` with the desktop's default app (`ConfigEditor=` not yet); there's no Restart item; the program submenu is called "Snowmeter".
 - `AlphaValue` and `FadeDuration` need a compositor, like the transparent background; without one the skin stays fully opaque and doesn't fade.
-- A skin's `Default…` settings: on the config's very first load, options read once at load that use `[$SkinX]`/`[$SkinY]` see 0,0 instead of the default position (it's right from the first update on, and on every later load).
 - `!SkinMenu` opens at the mouse when it's over that skin, otherwise at the skin's top-left corner (Wayland doesn't tell a program where the mouse is elsewhere).
 - The log is printed to the terminal (stderr), in Rainmeter's log-file format. Control characters are shown as `?`. Debug lines always print (Rainmeter needs `Debug=1`).
 

@@ -21,7 +21,7 @@ impl Section {
         self.options.get(key).map(|v| resolve(v, vars))
     }
 
-    /*  A decimal option, read like Rainmeter's ReadFloat (see parse::decimal_number).
+    /*  A decimal option, read like Rainmeter's ReadFloat (see parse::decimal_number [parse.rs#L115]).
         None = missing, empty or broken: the caller uses its default. */
     pub fn number(&self, key: &str, vars: &HashMap<String, String>) -> Option<f64> {
         self.get(key, vars).and_then(|text| parse::decimal_number(&text, &self.name, key))

@@ -6,13 +6,13 @@ use gtk4::{gdk, glib, pango, Align, Image, Label, Orientation, Widget};
 
 pub fn build(tip: &TipShow, widget: &impl IsA<Widget>) -> Widget {
     let column = gtk4::Box::new(Orientation::Vertical, 4);
-    // tip.icon is only set when there's a title (see meter::tooltip_at)
+    // tip.icon is only set when there's a title (see meter::tooltip_at [meter.rs#L1367])
     if !tip.title.is_empty() {
         let row = gtk4::Box::new(Orientation::Horizontal, 6);
         let icon = match &tip.icon {
             Some(TipIcon::Name(name)) => {
                 let image = Image::from_icon_name(name);
-                image.add_css_class(&format!("snow-{name}")); // for its color, see manager.rs
+                image.add_css_class(&format!("snow-{name}")); // for its color, see the CSS in SkinWindow::open [manager.rs#L436]
                 Some(image)
             }
             Some(TipIcon::File(pixbuf)) => Some(Image::from_paintable(Some(&gdk::Texture::for_pixbuf(pixbuf)))),

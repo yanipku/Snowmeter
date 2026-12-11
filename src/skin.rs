@@ -128,7 +128,7 @@ pub struct Skin {
     pub context: HashMap<String, String>,       // ContextTitle/ContextAction (2, 3, ...) of [Rainmeter], raw, keys lowercase
     pub blur: bool,                             // Blur=1, then !ShowBlur / !HideBlur: blur behinde the window is on
     pub blur_region: Option<blur::Region>,      // BlurRegion=... shapes (None = the whole window)
-    pub defaults: Vec<(&'static str, String)>,  // DefaultWindowX=... and the others, as settings_file keys (see read_defaults)
+    pub defaults: Vec<(&'static str, String)>,  // DefaultWindowX=... and the others, as settings_file keys (see read_defaults [skin.rs#L318])
 }
 
 impl Skin {
@@ -144,7 +144,7 @@ impl Skin {
     }
 
     /*  The next MousrOverAction / MouseLeaveAction to run after the mouse move to 'pos'
-        (None = it left the window), with its section name. See meter::next_move_action. */
+        (None = it left the window), with its section name. See meter::next_move_action [meter.rs#L1398]. */
     pub fn next_move_action(&mut self, pos: Option<(f64, f64)>, step: MouseEvent) -> Option<(String, String)> {
         meter::next_move_action(&mut self.meters, &mut self.mouse, &mut self.mouse_over, &self.measures, pos, step)
     }
@@ -469,8 +469,11 @@ pub fn log_source(config: &str, file: &Path) -> Rc<str> {
     format!("{config}\\{name}").into()
 }
 
-// Both paths must be absolute (canonical), so the folder math below is reliable
-pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path) -> Result<Skin, String> {
+/*  Both paths must be absolute (canonical), so the folder math below is reliable.
+    `first_load` gets the skin's Default... keys as soon as they're read, before any
+    measure or meter, so a config's first load can tell [$SkinX] and the others where
+    the skin will open, as Rainmeter does. A refresh passes |_| {}. */
+pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path, first_load: impl FnOnce(&[(&'static str, String)])) -> Result<Skin, String> {
     // Folder of this .ini; images and other files are looked up relative to it
     let base_dir = skin_file.parent().unwrap_or(Path::new("/")).to_path_buf();
 
@@ -543,6 +546,15 @@ pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path) -> Result<
         }
     }
 
+    // [Rainmeter] options, with #variables# filled in. Read before the measures, as in Rainmeter
+    let rm = ini.section("Rainmeter");
+    let get = |key: &str| {
+        rm.and_then(|s| s.get(key, &vars))
+    };
+    // DefaultWindowX=... and the others, for a config's first load (see read_defaults [skin.rs#L318])
+    let defaults = read_defaults(&get);
+    first_load(&defaults);
+
     // Pass 1: measures
     let mut measures: Vec<Box<dyn Measure>> = Vec::new();
     for section in &ini.sections {
@@ -577,15 +589,10 @@ pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path) -> Result<
     let values = crate::measure::update_all(&mut measures);
 
     // Fonts must be loaded before the meters, which measure their text when built
-    let rm = ini.section("Rainmeter");
     fonts::load_skin_fonts(&root_config.join("@Resources"), &base_dir, |key| {
         rm.and_then(|s| s.get(key, &vars))
     });
 
-    // [Rainmeter] options, with #variables# filled in
-    let get = |key: &str| {
-        rm.and_then(|s| s.get(key, &vars))
-    };
     /*  A whole_number option, formulas allowed, as Rainmeter's ReadInt / ReadBool (!= 0).
         all of them default to 0. the key is written as Rainmeter spell it, for the log
         of a broken formula; it's looked up in lower case. */
@@ -616,7 +623,7 @@ pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path) -> Result<
     }
 
     /*  [Rainmeter] section: Update, DynamicWindowSize, BackgroundMode=2 + SolidColor/SolidColor2/GradientAngle
-        Update=N | Invisible M (see read_update); N below 0 = update once at load, then never again */
+        Update=N | Invisible M (see read_update [skin.rs#L270]); N below 0 = update once at load, then never again */
     let update_text = get("update").unwrap_or_default();
     let (update_ms, invisible_ms, ok) = read_update(&update_text);
     if !ok {
@@ -695,10 +702,8 @@ pub fn load(skin_file: &Path, skins_root: &Path, settings_dir: &Path) -> Result<
     let context: HashMap<String, String> = rm
         .map(|s| s.options.iter().filter(|(k, _)| k.starts_with("context")).map(|(k, v)| (k.clone(), v.clone())).collect())
         .unwrap_or_default();
-    // Blur=1, BlurRegion=... (see read_blur)
+    // Blur=1, BlurRegion=... (see read_blur [skin.rs#L291])
     let (blur, blur_region) = read_blur(&get);
-    // DefaultWindowX=... and the others, for a config's first load (see read_defaultes)
-    let defaults = read_defaults(&get);
 
     let (width, height) = window_size(&meters, &measures, fixed_size, background.as_ref(), background_margins);
     let source = log_source(&config, skin_file);

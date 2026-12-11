@@ -31,13 +31,13 @@ fn surface_handles(surface: &gdk4_x11::gdk::Surface) -> Option<(*mut xlib::Displ
 }
 
 /*  The screen position of the window's top-left corner, counted from the primary
-    monitor's top-left as on Windows (see monitors::origin) */
+    monitor's top-left as on Windows (see monitors::origin [monitors.rs#L68]) */
 pub fn position(window: &impl IsA<gtk4::Window>) -> Option<(i32, i32)> {
     let (display, xwindow) = x11_handles(window)?;
     XLIB.with(|x| {
         let x = x.as_ref()?;
         let (mut sx, mut sy, mut child) = (0, 0, 0);
-        /*  Safety: display and xwindow are valid (see x11_handles); the out-pointers are
+        /*  Safety: display and xwindow are valid (see x11_handles [x11.rs#L19]); the out-pointers are
             our own locals. Converts the window's (0, 0) into root-window (screen) coordinates. */
         let ok = unsafe {
             let root = (x.XDefaultRootWindow)(display);
@@ -304,7 +304,7 @@ fn intern_atom(display: *mut xlib::Display, name: &str) -> Option<xlib::Atom> {
         let lib = lib.as_ref()?;
         // Our names are constants with no NUL in them, so CString::new can't fail
         let name = std::ffi::CString::new(name).unwrap();
-        /*  Safety: display is valid (see x11_handles); name is a NUL-terminated string
+        /*  Safety: display is valid (see x11_handles [x11.rs#L19]); name is a NUL-terminated string
             that lives until the call returns. 0 = create the atom if it doesn't exist yet. */
         Some(unsafe { (lib.XInternAtom)(display, name.as_ptr(), 0) })
     })

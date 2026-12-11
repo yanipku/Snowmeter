@@ -536,7 +536,7 @@ enum Kind {
         weight: cairo::FontWeight,
         w: Option<f64>,
         h: Option<f64>,
-        align: (f64, f64), // StringAlign, see parse_align
+        align: (f64, f64), // StringAlign, see parse_align [meter.rs#L398]
     },
     Bar {
         w: f64,

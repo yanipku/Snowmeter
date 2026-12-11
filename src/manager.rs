@@ -22,28 +22,43 @@ pub struct Manager {
     skins_root: PathBuf, // the skins folder
     cfg: Config,         /* the settings file, where Active= is saved; its folder is #SETTINGSPATH#
                             Keys are lowercase config names. The map holds the only strong reference to each
-                            window's state; the window's own callbacks hold weak ones (see SkinWindow::open). */
+                            window's state; the window's own callbacks hold weak ones (see SkinWindow::open [manager.rs#L436]). */
     skins: RefCell<HashMap<String, Rc<SkinWindow>>>,
     /*  Skins fading out after an unload (Rainmeter's "unmanaged" skins): they're out of
         'skins' but not closed yet. this list keeps them alive, and quit() closes them first. */
     closing: RefCell<Vec<Rc<SkinWindow>>>,
-    // Each config's LoadOrder= (lowercase keys), read at start-up: see load_order()
+    // Each config's LoadOrder= (lowercase keys), read at start-up: see load_order() [manager.rs#L199]
     load_orders: HashMap<String, i32>,
 }
 
 /*  Loads a skin file that has no window yet. [$SkinX] and the others see where its settings
     will put it, as in Rainmeter, which works the position out from the options as it
-    reads the skin. The size isn't known before loading, so it counts as 0 × 0. */
+    reads the skin. The size isn't known before loading, so it counts as 0 × 0. A config
+    loaded for the first time uses the skin's own Default... keys instead (first_load). */
 pub fn load_skin(file: &Path, skins_root: &Path, cfg: &Config) -> Result<Skin, String> {
     let folder = file.parent().unwrap_or(Path::new(""));
     let config = folder.strip_prefix(skins_root).unwrap_or(folder).to_string_lossy().replace('/', "\\");
     let settings = config::read_skin_settings(cfg, &config);
     let rects = crate::monitors::monitor_rects();
-    let (x, y) = crate::position::resolve(&settings.position, (0, 0), &rects);
-    // Visible, even with StartHidden: while a skin loads, Rainmeter doesn't know yet
-    let info = SkinInfo { x, y, w: 0, h: 0, z: settings.z, visible: true };
+    let info = |s: &SkinSettings| {
+        let (x, y) = crate::position::resolve(&s.position, (0, 0), &rects);
+        // Visible, even with StartHidden: while a skin loads, Rainmeter doesn't know yet
+        SkinInfo { x, y, w: 0, h: 0, z: s.z, visible: true }
+    };
+    /*  First run, decided as add() does: a file in the config's list, and no settings yet.
+        Its Default... keys then become its settings (add() writes them to the file), and
+        [$SkinX] sees them from the first measure on, as in Rainmeter */
+    let name = file.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let listed = config::config_files(skins_root, &config).iter().any(|f| f.to_lowercase() == name);
+    let first_run = listed && !config::has_settings(cfg, &config);
+    let first_load = |defaults: &[(&'static str, String)]| {
+        if first_run && !defaults.is_empty() {
+            let get = |key: &str| defaults.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v.clone());
+            crate::dollarvar::set_skin(info(&config::skin_settings_from(&config, get)));
+        }
+    };    
     let source = skin::log_source(&config, file);
-    crate::log::with_source(&source, || crate::dollarvar::with_skin(info, || skin::load(file, skins_root, &cfg.dir)))
+    crate::log::with_source(&source, || crate::dollarvar::with_skin(info(&settings), || skin::load(file, skins_root, &cfg.dir, first_load)))
 }
 
 /*  ClickThrough: an empty input region, so the mouse goes to the window behind.
@@ -379,7 +394,7 @@ struct SkinWindow {
     pointer: Cell<Option<(f64, f64)>>,
     // our last answer to GTK's tooltip question was "show one", so updates refresh its text
     tip_shown: Cell<bool>,
-    // The short wait after a move before saving the position (see position_changed)
+    // The short wait after a move before saving the position (see position_changed [manager.rs#L1200])
     save_timer: RefCell<Option<glib::SourceId>>,
     // The position last saved or loaded, so a resize alone doesn't write the file
     saved_position: Cell<Option<(i32, i32)>>,
@@ -432,7 +447,7 @@ impl SkinWindow {
             .title("Snowmeter")
             .resizable(false)
             .decorated(false) // no title bar or frame, like a Rainmeter skin
-            .opacity(0.0) // invisible until the load fade-in (see the end of open())
+            .opacity(0.0) // invisible until the load fade-in (see the end of open() [manager.rs#L436])
             .child(&area)
             .build();
 
@@ -441,7 +456,7 @@ impl SkinWindow {
             area.set_draw_func(move |_, cr, w, h| {
                 let Some(sw) = draw_me.upgrade() else { return };
                 if sw.blank.get() {
-                    return; // invisible: an empty picture (see window_alpha)
+                    return; // invisible: an empty picture (see window_alpha [manager.rs#L1020])
                 }
                 let s = sw.skin.borrow();
                 if let Some(bg) = &s.background {
@@ -601,7 +616,7 @@ impl SkinWindow {
             /*  X11: the X server tells where the pointer is on the screen right now, so the
                 window's corner goes there, less the point it was grabbed by. The same as
                 Rainmeter: where the window was + how far the mouse moved. Not on GNOME, where
-                the window manager drags (see x11::window_manager_drags). */
+                the window manager drags (see x11::window_manager_drags [x11.rs#L74]). */
             if !crate::x11::window_manager_drags(&window) && let Some((mx, my)) = crate::x11::pointer(&window) {
                 sw.dragged.set(true);
                 let target = sw.adjust_move((mx - px.round() as i32, my - py.round() as i32), snapping);
@@ -1104,7 +1119,7 @@ impl SkinWindow {
             pos = crate::position::keep_on_screen(pos, size, rects.get(1..).unwrap_or(&[]));
         }
         self.move_window(pos);
-        // so the move X11 reports back isn't saved again (see move_bang)
+        // so the move X11 reports back isn't saved again (see move_bang [manager.rs#L1137])
         self.saved_position.set(Some(pos));
     }
 
@@ -1520,7 +1535,7 @@ impl SkinWindow {
             let s = self.skin.borrow();
             (s.file.clone(), s.skins_root.clone(), s.settings_dir.clone())
         };
-        let mut fresh = match self.as_skin(|| skin::load(&file, &root, &settings)) {
+        let mut fresh = match self.as_skin(|| skin::load(&file, &root, &settings, |_| {})) {
             Ok(fresh) => fresh,
             Err(e) => {
                 self.log(Level::Error, &format!("!Refresh: {e}"));

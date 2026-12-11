@@ -35,6 +35,12 @@ pub fn with_skin<R>(info: SkinInfo, f: impl FnOnce() -> R) -> R {
     result
 }
 
+/*  Changes the skin the variables describe, while inside with_skin (which puts the old
+    one back at its end). A skin's first load uses it once its Default... keys are read. */
+pub fn set_skin(info: SkinInfo) {
+    CURRENT.set(Some(info));
+}
+
 /*  The value of [$name] ("SkinX", "Display2W", …; case doesn't matter), or None if the
     name is unknown or no skin is being worked on */
 pub fn lookup(name: &str) -> Option<String> {
